@@ -96,27 +96,26 @@ jobs:
             echo "DB_NAME/DB_USER/DB_PASS GitHub Secrets not set; preserving existing server .env."
           fi
 
-      # 5.5 Validate FTP Server Secret Format (Diagnostic)
+      # 5.5 Validate & Sanitize FTP Server Secret Format
       - name: Validate FTP Server Secret Format
         run: |
           SERVER="${{ secrets.FTP_SERVER }}"
+          # Trim whitespace
+          SERVER="$(echo "$SERVER" | xargs)"
+          # Strip ftp:// or ftps:// prefix and trailing slashes/paths if pasted accidentally
+          SERVER="${SERVER#ftp://}"
+          SERVER="${SERVER#ftps://}"
+          SERVER="${SERVER%%/*}"
+          # Strip :21 port suffix if included (keep IPv6 addresses intact if no :21)
+          if [[ "$SERVER" =~ ^([^:]+):([0-9]+)$ ]]; then
+            SERVER="${BASH_REMATCH[1]}"
+          fi
           if [[ -z "$SERVER" ]]; then
-            echo "ERROR: FTP_SERVER secret is empty!"
+            echo "ERROR: FTP_SERVER secret is empty! Add FTP_SERVER in GitHub Repo Settings -> Secrets -> Actions."
             exit 1
           fi
-          if [[ "$SERVER" == *"ftp://"* ]] || [[ "$SERVER" == *"ftps://"* ]]; then
-            echo "ERROR: Remove 'ftp://' or 'ftps://' from your FTP_SERVER secret. It must be JUST the IP or domain."
-            exit 1
-          fi
-          if [[ "$SERVER" == *":"* ]]; then
-            echo "ERROR: Do not include the port (like :21) in the FTP_SERVER secret."
-            exit 1
-          fi
-          if [[ "$SERVER" =~ \ $ ]] || [[ "$SERVER" =~ ^\  ]]; then
-            echo "ERROR: You have an extra space at the beginning or end of your FTP_SERVER secret."
-            exit 1
-          fi
-          echo "FTP_SERVER format looks good!"
+          echo "CLEAN_FTP_SERVER=$SERVER" >> "$GITHUB_ENV"
+          echo "FTP_SERVER validated."
 
       # 6A. Upload to Hostinger using FTP (with generated .env from secrets)
       - name: Sync to Hostinger FTP (with .env)
@@ -125,7 +124,7 @@ jobs:
         env:
           ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION: true
         with:
-          server: ${{ secrets.FTP_SERVER }}
+          server: ${{ env.CLEAN_FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
           protocol: ftps
@@ -145,7 +144,7 @@ jobs:
         env:
           ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION: true
         with:
-          server: ${{ secrets.FTP_SERVER }}
+          server: ${{ env.CLEAN_FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
           protocol: ftps
