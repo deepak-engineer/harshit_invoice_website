@@ -1,10 +1,10 @@
 <IfModule mod_authz_core.c>
-    <FilesMatch "(^\.env|composer\.(json|lock|phar)|\.sql$|\.log$)">
+    <FilesMatch "(^\.env|composer\.(json|lock|phar)|\.sql$|\.log$|\.zip$)">
         Require all denied
     </FilesMatch>
 </IfModule>
 <IfModule !mod_authz_core.c>
-    <FilesMatch "(^\.env|composer\.(json|lock|phar)|\.sql$|\.log$)">
+    <FilesMatch "(^\.env|composer\.(json|lock|phar)|\.sql$|\.log$|\.zip$)">
         Order allow,deny
         Deny from all
     </FilesMatch>

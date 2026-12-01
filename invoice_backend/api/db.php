@@ -29,7 +29,19 @@ function loadEnv($path) {
 }
 
 // Load backend .env file
-loadEnv(__DIR__ . '/../.env');
+$envPath = __DIR__ . '/../.env';
+loadEnv($envPath);
+
+$httpHost = $_SERVER['HTTP_HOST'] ?? '';
+$isLocalEnv = php_sapi_name() === 'cli' || strpos($httpHost, 'localhost') !== false || strpos($httpHost, '127.0.0.1') !== false;
+if (!$isLocalEnv && getenv('DB_NAME') === false && !file_exists($envPath)) {
+    header('Content-Type: application/json');
+    http_response_code(500);
+    echo json_encode([
+        "error" => "Backend .env is missing on server. Add DB_NAME, DB_USER, DB_PASS in GitHub Actions Secrets (or create invoice_backend/.env on Hostinger) and re-run deploy."
+    ]);
+    exit;
+}
 
 // c:\Users\Morningstar\Desktop\harshit_invoice_website\backend\api\db.php
 $host = getenv('DB_HOST') ?: 'localhost';
