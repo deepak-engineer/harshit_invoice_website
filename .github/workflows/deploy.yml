@@ -124,50 +124,100 @@ jobs:
           echo "CLEAN_FTP_SERVER=$SERVER" >> "$GITHUB_ENV"
           echo "FTP_SERVER port 21 is reachable and validated."
 
-      # 6A. Upload to Hostinger using FTP (with generated .env from secrets)
-      - name: Sync to Hostinger FTP (with .env)
-        if: env.HAS_DB_SECRETS == 'true'
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.4
+      # 6. Upload to Hostinger using lftp (fast parallel sync with FTPS -> FTP fallback)
+      - name: Sync to Hostinger FTP
         env:
-          ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION: true
-        with:
-          server: ${{ env.CLEAN_FTP_SERVER }}
-          username: ${{ secrets.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          protocol: ftps
-          port: 21
-          timeout: 120000
-          local-dir: ./deploy_folder/
-          server-dir: ./
-          exclude: |
-            **/.git*
-            **/.git*/**
-            invoice_backend/uploads/**
+          FTP_SERVER: ${{ env.CLEAN_FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          if [[ -z "$FTP_USERNAME" || -z "$FTP_PASSWORD" ]]; then
+            echo "ERROR: FTP_USERNAME or FTP_PASSWORD secret is empty!"
+            exit 1
+          fi
 
-      # 6B. Upload to Hostinger using FTP (preserving server .env)
-      - name: Sync to Hostinger FTP (preserve server .env)
-        if: env.HAS_DB_SECRETS != 'true'
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.4
-        env:
-          ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION: true
-        with:
-          server: ${{ env.CLEAN_FTP_SERVER }}
-          username: ${{ secrets.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          protocol: ftps
-          port: 21
-          timeout: 120000
-          local-dir: ./deploy_folder/
-          server-dir: ./
-          exclude: |
-            **/.git*
-            **/.git*/**
-            invoice_backend/uploads/**
-            invoice_backend/.env
+          if ! command -v lftp >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq lftp
+          fi
+
+          # Test FTP login & protocol (prefer FTPS, fallback to plain FTP if data channel blocks FTPS)
+          USE_SSL="yes"
+          ROOT_LIST=""
+          if ROOT_LIST="$(curl -sS --max-time 20 --ftp-ssl -k --list-only --user "${FTP_USERNAME}:${FTP_PASSWORD}" "ftp://${FTP_SERVER}/" 2>/tmp/ftp_err.log)"; then
+            echo "FTPS login & directory listing succeeded."
+          else
+            echo "FTPS failed ($(cat /tmp/ftp_err.log)); testing plain FTP..."
+            if ROOT_LIST="$(curl -sS --max-time 20 --list-only --user "${FTP_USERNAME}:${FTP_PASSWORD}" "ftp://${FTP_SERVER}/" 2>/tmp/ftp_err2.log)"; then
+              USE_SSL="no"
+              echo "Plain FTP login & directory listing succeeded."
+            else
+              echo "ERROR: Both FTPS and plain FTP failed! Details:"
+              cat /tmp/ftp_err2.log
+              exit 1
+            fi
+          fi
+
+          # Detect target web root directory automatically
+          REMOTE_DIR="."
+          if echo "$ROOT_LIST" | grep -qx "public_html"; then
+            REMOTE_DIR="public_html"
+          elif echo "$ROOT_LIST" | grep -qx "domains"; then
+            DOM_LIST="$(curl -sS --max-time 15 $( [[ "$USE_SSL" == "yes" ]] && echo "--ftp-ssl -k" ) --list-only --user "${FTP_USERNAME}:${FTP_PASSWORD}" "ftp://${FTP_SERVER}/domains/" || true)"
+            if echo "$DOM_LIST" | grep -qx "invoice.crons.online"; then
+              REMOTE_DIR="domains/invoice.crons.online/public_html"
+            fi
+          fi
+          echo "Deploying to remote directory: $REMOTE_DIR"
+
+          # Escape credentials safely for lftp script
+          ESC_USER="${FTP_USERNAME//\\/\\\\}"
+          ESC_USER="${ESC_USER//\"/\\\"}"
+          ESC_PASS="${FTP_PASSWORD//\\/\\\\}"
+          ESC_PASS="${ESC_PASS//\"/\\\"}"
+
+          EXCLUDE_ENV=""
+          if [[ "${{ env.HAS_DB_SECRETS }}" != "true" ]]; then
+            EXCLUDE_ENV="--exclude-glob invoice_backend/.env"
+          fi
+
+          printf '%s\n' \
+            'set cmd:fail-exit yes' \
+            'set net:timeout 20' \
+            'set net:max-retries 2' \
+            'set net:reconnect-interval-base 3' \
+            'set ftp:passive-mode yes' \
+            'set ssl:verify-certificate no' > /tmp/sync.lftp
+          if [[ "$USE_SSL" == "yes" ]]; then
+            printf '%s\n' \
+              'set ftp:ssl-allow yes' \
+              'set ftp:ssl-force yes' \
+              'set ftp:ssl-protect-data yes' >> /tmp/sync.lftp
+          else
+            printf '%s\n' 'set ftp:ssl-allow no' >> /tmp/sync.lftp
+          fi
+
+          {
+            printf 'open -p 21 "%s"\n' "$FTP_SERVER"
+            printf 'user "%s" "%s"\n' "$ESC_USER" "$ESC_PASS"
+            printf 'cd "%s"\n' "$REMOTE_DIR"
+            printf 'mirror -R --parallel=5 --no-perms --verbose=1 --exclude-glob ".git*" --exclude-glob "invoice_backend/uploads/**" %s ./deploy_folder/ .\n' "$EXCLUDE_ENV"
+            printf 'set cmd:fail-exit no\n'
+            printf 'rm -f invoice_backend/api/show_env.php invoice_backend/api/test_env.php invoice_backend/api/debug_login.php\n'
+            printf 'bye\n'
+          } >> /tmp/sync.lftp
+
+          lftp -f /tmp/sync.lftp
+          rm -f /tmp/sync.lftp /tmp/ftp_err.log /tmp/ftp_err2.log
 
       # 7. Auto-run Database Setup & Migrations
       - name: Run Database Setup & Migrations
         run: |
           echo "Triggering database setup and schema updates on invoice.crons.online..."
-          curl -k -sS --max-time 30 -w "\nsetup.php HTTP_STATUS:%{http_code}\n" https://invoice.crons.online/invoice_backend/setup.php || echo "Warning: setup.php request failed."
-          curl -k -sS --max-time 30 -w "\nupdate_security_schema.php HTTP_STATUS:%{http_code}\n" https://invoice.crons.online/invoice_backend/api/update_security_schema.php || echo "Warning: update_security_schema.php request failed."
+          if ! curl -k -sS --fail --max-time 30 -w "\nsetup.php HTTP_STATUS:%{http_code}\n" https://invoice.crons.online/invoice_backend/setup.php; then
+            echo "HTTPS unreachable; trying HTTP fallback for setup.php..."
+            curl -sSL --max-time 30 -w "\nsetup.php HTTP_STATUS:%{http_code}\n" http://invoice.crons.online/invoice_backend/setup.php || echo "Warning: setup.php request failed."
+          fi
+          if ! curl -k -sS --fail --max-time 30 -w "\nupdate_security_schema.php HTTP_STATUS:%{http_code}\n" https://invoice.crons.online/invoice_backend/api/update_security_schema.php; then
+            curl -sSL --max-time 30 -w "\nupdate_security_schema.php HTTP_STATUS:%{http_code}\n" http://invoice.crons.online/invoice_backend/api/update_security_schema.php || echo "Warning: update_security_schema.php request failed."
+          fi
