@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main  # This runs the deployment whenever you push to the 'main' branch
+  workflow_dispatch:  # Allow manual trigger from GitHub Actions tab
 
 concurrency:
   group: deploy-hostinger
