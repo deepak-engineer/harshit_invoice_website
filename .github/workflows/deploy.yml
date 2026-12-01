@@ -204,9 +204,9 @@ jobs:
             printf 'mirror -R --parallel=5 --no-perms --verbose=1 --exclude-glob ".git*" --exclude-glob "invoice_backend/uploads/**" --exclude-glob "invoice_backend/vendor/**" %s ./deploy_folder/ .\n' "$EXCLUDE_ENV"
             printf 'set cmd:fail-exit no\n'
             printf 'rm -f invoice_backend/api/show_env.php invoice_backend/api/test_env.php invoice_backend/api/debug_login.php\n'
+            printf 'mkdir -f invoice_backend/vendor\n'
             printf 'set cmd:fail-exit yes\n'
-            printf 'mkdir -p invoice_backend/vendor\n'
-            printf 'mirror -R --parallel=8 --no-perms --only-newer --verbose=0 ./deploy_folder/invoice_backend/vendor invoice_backend/vendor\n'
+            printf 'mirror -R --parallel=3 --no-perms --only-newer --verbose=0 ./deploy_folder/invoice_backend/vendor invoice_backend/vendor\n'
             printf 'bye\n'
           } >> /tmp/sync.lftp
 
