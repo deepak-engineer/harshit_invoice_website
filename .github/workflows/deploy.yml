@@ -96,26 +96,33 @@ jobs:
             echo "DB_NAME/DB_USER/DB_PASS GitHub Secrets not set; preserving existing server .env."
           fi
 
-      # 5.5 Validate & Sanitize FTP Server Secret Format
+      # 5.5 Validate & Sanitize FTP Server Secret Format + Test Port 21
       - name: Validate FTP Server Secret Format
         run: |
           SERVER="${{ secrets.FTP_SERVER }}"
           # Trim whitespace
           SERVER="$(echo "$SERVER" | xargs)"
-          # Strip ftp:// or ftps:// prefix and trailing slashes/paths if pasted accidentally
+          # Strip protocol prefix and trailing paths if pasted accidentally
           SERVER="${SERVER#ftp://}"
           SERVER="${SERVER#ftps://}"
+          SERVER="${SERVER#http://}"
+          SERVER="${SERVER#https://}"
           SERVER="${SERVER%%/*}"
-          # Strip :21 port suffix if included (keep IPv6 addresses intact if no :21)
+          # Strip :port suffix if included (keep IPv6 addresses intact)
           if [[ "$SERVER" =~ ^([^:]+):([0-9]+)$ ]]; then
             SERVER="${BASH_REMATCH[1]}"
           fi
           if [[ -z "$SERVER" ]]; then
-            echo "ERROR: FTP_SERVER secret is empty! Add FTP_SERVER in GitHub Repo Settings -> Secrets -> Actions."
+            echo "ERROR: FTP_SERVER secret is empty! Add FTP_SERVER (e.g. 147.93.109.66) in GitHub Repo Settings -> Secrets -> Actions."
+            exit 1
+          fi
+          echo "Testing TCP connectivity to FTP port 21..."
+          if ! timeout 8 bash -c "exec 3<>/dev/tcp/${SERVER}/21" 2>/dev/null; then
+            echo "ERROR: Cannot reach FTP port 21 on configured FTP_SERVER! Do NOT use the CDN domain (invoice.crons.online); use your Hostinger FTP IP (e.g. 147.93.109.66 or ftp.invoice.crons.online from hPanel -> Files -> FTP Accounts)."
             exit 1
           fi
           echo "CLEAN_FTP_SERVER=$SERVER" >> "$GITHUB_ENV"
-          echo "FTP_SERVER validated."
+          echo "FTP_SERVER port 21 is reachable and validated."
 
       # 6A. Upload to Hostinger using FTP (with generated .env from secrets)
       - name: Sync to Hostinger FTP (with .env)
@@ -129,7 +136,7 @@ jobs:
           password: ${{ secrets.FTP_PASSWORD }}
           protocol: ftps
           port: 21
-          timeout: 600000
+          timeout: 120000
           local-dir: ./deploy_folder/
           server-dir: ./
           exclude: |
@@ -149,7 +156,7 @@ jobs:
           password: ${{ secrets.FTP_PASSWORD }}
           protocol: ftps
           port: 21
-          timeout: 600000
+          timeout: 120000
           local-dir: ./deploy_folder/
           server-dir: ./
           exclude: |
