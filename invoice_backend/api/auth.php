@@ -1,9 +1,10 @@
 <?php
 // c:\Users\Morningstar\Desktop\harshit_invoice_website\backend\api\auth.php
+$isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
 session_set_cookie_params([
     'lifetime' => 315360000,
     'path' => '/',
-    'secure' => isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on',
+    'secure' => $isHttps,
     'httponly' => true,
     'samesite' => 'Lax'
 ]);

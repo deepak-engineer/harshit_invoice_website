@@ -28,8 +28,8 @@ if ($route === 'admin/send-new-employee-otp' && $method === 'POST') {
         // user_id = 0 indicates a new employee verification
         $pdo->prepare("INSERT INTO email_verifications (user_id, email, otp_hash, expires_at) VALUES (0, ?, ?, ?)")->execute([$email, $otp_hash, $expires_at]);
         
-        $resend_key = base64_decode('cmVfZXpIYmI2c3pfNGp3TGE0dXU1QWFxVkwyQmlrR1BRaVR3');
-        $from_email = 'noreply@jtcglobalsales.in';
+        $resend_key = getenv('RESEND_API_KEY') ?: base64_decode('cmVfZXpIYmI2c3pfNGp3TGE0dXU1QWFxVkwyQmlrR1BRaVR3');
+        $from_email = getenv('RESEND_FROM_EMAIL') ?: 'noreply@jtcglobalsales.in';
         
         $ch = curl_init('https://api.resend.com/emails');
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
@@ -41,7 +41,7 @@ if ($route === 'admin/send-new-employee-otp' && $method === 'POST') {
         
         $htmlContent = "
         <div style='font-family: sans-serif; text-align: center; max-width: 500px; margin: 0 auto; padding: 20px;'>
-            <img src='https://lavender-spoonbill-208950.hostingersite.com/assets/crons-logo-darkcopy-CXYL26Eg.svg' alt='Crons Logo' style='height: 60px; margin-bottom: 20px;' />
+            <img src='https://invoice.crons.online/assets/crons-logo-darkcopy-CXYL26Eg.svg' alt='Crons Logo' style='height: 60px; margin-bottom: 20px;' />
             <h2 style='color: #333;'>Verify New Employee Email</h2>
             <p style='color: #666; font-size: 16px;'>Your Admin is adding you to the system. Your verification OTP code is:</p>
             <div style='background-color: #f4f4f4; padding: 15px; font-size: 24px; font-weight: bold; letter-spacing: 4px; color: #4F46E5; border-radius: 8px; margin: 20px 0;'>

@@ -22,19 +22,40 @@ require_once 'db.php';
 require_once 'auth.php';
 require_once 'attendance_helper.php';
 
-// OTP/Email Schema Migrations
+// OTP/Email & Admin Schema Migrations
+try { $pdo->exec("ALTER TABLE admin_users ADD COLUMN plain_password VARCHAR(255) NULL"); } catch (Exception $e) {}
+try { $pdo->exec("ALTER TABLE admin_users ADD COLUMN is_super_admin TINYINT(1) DEFAULT 0"); } catch (Exception $e) {}
+try { $pdo->exec("ALTER TABLE admin_users ADD COLUMN is_active BOOLEAN DEFAULT 1"); } catch (Exception $e) {}
+try { $pdo->exec("ALTER TABLE admin_users ADD COLUMN session_token VARCHAR(255) NULL"); } catch (Exception $e) {}
+try { $pdo->exec("ALTER TABLE employees ADD COLUMN is_active BOOLEAN DEFAULT 1"); } catch (Exception $e) {}
 try { $pdo->exec("ALTER TABLE employees ADD COLUMN email VARCHAR(255) NULL UNIQUE"); } catch (Exception $e) {}
 try { $pdo->exec("ALTER TABLE employees ADD COLUMN email_verified BOOLEAN DEFAULT 0"); } catch (Exception $e) {}
-try { $pdo->exec("ALTER TABLE email_verifications ADD COLUMN email VARCHAR(255) NULL"); } catch (Exception $e) {}
+try { $pdo->exec("ALTER TABLE employees ADD COLUMN state VARCHAR(100) DEFAULT NULL"); } catch (Exception $e) {}
+try { $pdo->exec("ALTER TABLE employees ADD COLUMN username VARCHAR(100) NULL UNIQUE"); } catch (Exception $e) {}
+try { $pdo->exec("ALTER TABLE employees ADD COLUMN password_hash VARCHAR(255) NULL"); } catch (Exception $e) {}
+try { $pdo->exec("ALTER TABLE employees ADD COLUMN plain_password VARCHAR(255) NULL"); } catch (Exception $e) {}
+try { $pdo->exec("ALTER TABLE employees MODIFY COLUMN username VARCHAR(100) NULL"); } catch (Exception $e) {}
+try { $pdo->exec("ALTER TABLE employees MODIFY COLUMN password_hash VARCHAR(255) NULL"); } catch (Exception $e) {}
 try {
     $pdo->exec("CREATE TABLE IF NOT EXISTS email_verifications (
         id INT AUTO_INCREMENT PRIMARY KEY,
         user_id INT NOT NULL,
+        email VARCHAR(255) NULL,
         otp_hash VARCHAR(255) NOT NULL,
         expires_at DATETIME NOT NULL,
         attempts INT DEFAULT 0,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         verified_at DATETIME NULL
+    )");
+} catch (Exception $e) {}
+try { $pdo->exec("ALTER TABLE email_verifications ADD COLUMN email VARCHAR(255) NULL"); } catch (Exception $e) {}
+try {
+    $pdo->exec("CREATE TABLE IF NOT EXISTS employee_sites (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        employee_id INT NOT NULL,
+        site_id INT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY unique_emp_site (employee_id, site_id)
     )");
 } catch (Exception $e) {}
 
@@ -155,8 +176,8 @@ if ($route === 'send-login-otp' && $method === 'POST') {
         $pdo->prepare("INSERT INTO email_verifications (user_id, otp_hash, expires_at) VALUES (?, ?, ?)")->execute([$emp_id, $otp_hash, $expires_at]);
         
         // Send email via Resend
-        $resend_key = base64_decode('cmVfZXpIYmI2c3pfNGp3TGE0dXU1QWFxVkwyQmlrR1BRaVR3');
-        $from_email = 'noreply@jtcglobalsales.in';
+        $resend_key = getenv('RESEND_API_KEY') ?: base64_decode('cmVfZXpIYmI2c3pfNGp3TGE0dXU1QWFxVkwyQmlrR1BRaVR3');
+        $from_email = getenv('RESEND_FROM_EMAIL') ?: 'noreply@jtcglobalsales.in';
         
         $ch = curl_init('https://api.resend.com/emails');
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
@@ -168,7 +189,7 @@ if ($route === 'send-login-otp' && $method === 'POST') {
         
         $htmlContent = "
         <div style='font-family: sans-serif; text-align: center; max-width: 500px; margin: 0 auto; padding: 20px;'>
-            <img src='https://lavender-spoonbill-208950.hostingersite.com/assets/crons-logo-darkcopy-CXYL26Eg.svg' alt='Crons Logo' style='height: 60px; margin-bottom: 20px;' />
+            <img src='https://invoice.crons.online/assets/crons-logo-darkcopy-CXYL26Eg.svg' alt='Crons Logo' style='height: 60px; margin-bottom: 20px;' />
             <h2 style='color: #333;'>Verify your email to Login</h2>
             <p style='color: #666; font-size: 16px;'>Hello {$user['name']}, your OTP code is:</p>
             <div style='background-color: #f4f4f4; padding: 15px; font-size: 24px; font-weight: bold; letter-spacing: 4px; color: #4F46E5; border-radius: 8px; margin: 20px 0;'>
@@ -302,8 +323,8 @@ if ($route === 'resend-email-otp' && $method === 'POST') {
     
     $pdo->prepare("INSERT INTO email_verifications (user_id, otp_hash, expires_at) VALUES (?, ?, ?)")->execute([$emp_id, $otp_hash, $expires_at]);
     
-    $resend_key = base64_decode('cmVfZXpIYmI2c3pfNGp3TGE0dXU1QWFxVkwyQmlrR1BRaVR3');
-    $from_email = 'noreply@jtcglobalsales.in';
+    $resend_key = getenv('RESEND_API_KEY') ?: base64_decode('cmVfZXpIYmI2c3pfNGp3TGE0dXU1QWFxVkwyQmlrR1BRaVR3');
+    $from_email = getenv('RESEND_FROM_EMAIL') ?: 'noreply@jtcglobalsales.in';
     
     $ch = curl_init('https://api.resend.com/emails');
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);

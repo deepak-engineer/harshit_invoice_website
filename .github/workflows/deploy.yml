@@ -51,24 +51,52 @@ jobs:
           cp -a frontend/dist/. deploy_folder/
           
           # Create a .htaccess file for React Router to work correctly on Apache (Hostinger)
-          # We also exclude /invoice_backend/ from being rewritten to index.html so API works!
-          echo "<IfModule mod_rewrite.c>
-            RewriteEngine On
-            RewriteBase /
-            RewriteRule ^index\.html$ - [L]
-            RewriteCond %{REQUEST_URI} !^/invoice_backend/
-            RewriteCond %{REQUEST_FILENAME} !-f
-            RewriteCond %{REQUEST_FILENAME} !-d
-            RewriteRule . /index.html [L]
-          </IfModule>" > deploy_folder/.htaccess
+          # Ensure index.html takes priority over Hostinger default.php and exclude /invoice_backend/
+          printf '%s\n' \
+            'DirectoryIndex index.html index.php' \
+            '<IfModule mod_rewrite.c>' \
+            '  RewriteEngine On' \
+            '  RewriteBase /' \
+            '  RewriteRule ^index\.html$ - [L]' \
+            '  RewriteCond %{REQUEST_URI} !^/invoice_backend/' \
+            '  RewriteCond %{REQUEST_FILENAME} !-f' \
+            '  RewriteCond %{REQUEST_FILENAME} !-d' \
+            '  RewriteRule . /index.html [L]' \
+            '</IfModule>' > deploy_folder/.htaccess
           
           # Move the backend API into the deploy_folder
           cp -r invoice_backend deploy_folder/
           
-          # Optional: Remove backend tests, docs, or .env files if needed to keep it clean
-          rm -rf deploy_folder/invoice_backend/.git* deploy_folder/invoice_backend/tests
+          # Remove backend tests, logs, or dev artifacts from deployment package
+          rm -rf deploy_folder/invoice_backend/.git* deploy_folder/invoice_backend/tests deploy_folder/invoice_backend/error.log deploy_folder/invoice_backend/composer.phar
 
-      # 5.5 Validate FTP Secret Format (Diagnostic)
+      # 5.2 Configure Backend .env from GitHub Secrets (if provided)
+      - name: Configure Backend Environment
+        env:
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASS: ${{ secrets.DB_PASS }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          RESEND_FROM_EMAIL: ${{ secrets.RESEND_FROM_EMAIL }}
+        run: |
+          if [[ -n "$DB_NAME" && -n "$DB_USER" && -n "$DB_PASS" ]]; then
+            echo "HAS_DB_SECRETS=true" >> "$GITHUB_ENV"
+            {
+              echo "DB_HOST=${DB_HOST:-localhost}"
+              echo "DB_NAME=$DB_NAME"
+              echo "DB_USER=$DB_USER"
+              echo "DB_PASS=$DB_PASS"
+              if [[ -n "$RESEND_API_KEY" ]]; then echo "RESEND_API_KEY=$RESEND_API_KEY"; fi
+              if [[ -n "$RESEND_FROM_EMAIL" ]]; then echo "RESEND_FROM_EMAIL=$RESEND_FROM_EMAIL"; fi
+            } > deploy_folder/invoice_backend/.env
+            echo "Generated deploy_folder/invoice_backend/.env from GitHub Secrets."
+          else
+            echo "HAS_DB_SECRETS=false" >> "$GITHUB_ENV"
+            echo "DB_NAME/DB_USER/DB_PASS GitHub Secrets not set; preserving existing server .env."
+          fi
+
+      # 5.5 Validate FTP Server Secret Format (Diagnostic)
       - name: Validate FTP Server Secret Format
         run: |
           SERVER="${{ secrets.FTP_SERVER }}"
@@ -90,8 +118,9 @@ jobs:
           fi
           echo "FTP_SERVER format looks good!"
 
-      # 6. Upload to Hostinger using FTP
-      - name: Sync to Hostinger FTP
+      # 6A. Upload to Hostinger using FTP (with generated .env from secrets)
+      - name: Sync to Hostinger FTP (with .env)
+        if: env.HAS_DB_SECRETS == 'true'
         uses: SamKirkland/FTP-Deploy-Action@v4.3.4
         env:
           ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION: true
@@ -99,28 +128,40 @@ jobs:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
-          
-          # Use FTPS (Hostinger requires this) and a very high timeout
           protocol: ftps
           port: 21
           timeout: 600000
-          
-          # The local folder we prepared
           local-dir: ./deploy_folder/
-          
-          # The folder on Hostinger where the website lives (root of the FTP user for this domain)
           server-dir: ./
-          
-          # PREVENT overwriting or deleting user uploaded files on the server
+          exclude: |
+            **/.git*
+            **/.git*/**
+            invoice_backend/uploads/**
+
+      # 6B. Upload to Hostinger using FTP (preserving server .env)
+      - name: Sync to Hostinger FTP (preserve server .env)
+        if: env.HAS_DB_SECRETS != 'true'
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.4
+        env:
+          ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION: true
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          port: 21
+          timeout: 600000
+          local-dir: ./deploy_folder/
+          server-dir: ./
           exclude: |
             **/.git*
             **/.git*/**
             invoice_backend/uploads/**
             invoice_backend/.env
-            invoice_backend/api/db.php
 
-      # 7. Auto-run Database Migrations
-      - name: Run Database Migrations
+      # 7. Auto-run Database Setup & Migrations
+      - name: Run Database Setup & Migrations
         run: |
-          echo "Triggering schema update..."
-          curl -sS --fail https://lavender-spoonbill-208950.hostingersite.com/invoice_backend/api/update_security_schema.php || echo "Warning: Migration script failed or returned non-200. Check logs."
+          echo "Triggering database setup and schema updates on invoice.crons.online..."
+          curl -k -sS --max-time 30 -w "\nsetup.php HTTP_STATUS:%{http_code}\n" https://invoice.crons.online/invoice_backend/setup.php || echo "Warning: setup.php request failed."
+          curl -k -sS --max-time 30 -w "\nupdate_security_schema.php HTTP_STATUS:%{http_code}\n" https://invoice.crons.online/invoice_backend/api/update_security_schema.php || echo "Warning: update_security_schema.php request failed."

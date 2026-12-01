@@ -1,30 +1,20 @@
 <?php
-// c:\xampp\htdocs\harshit_invoice_website\invoice_backend\api\setup.php
+// c:\xampp\htdocs\harshit_invoice_website\invoice_backend\setup.php
 
-$host = 'localhost';
-$db   = 'u698707169_harshit';
-$user = 'u698707169_harshit';
-$pass = '9=8GhB~8XqF';
-$charset = 'utf8mb4';
+require_once __DIR__ . '/api/db.php';
 
 echo "<h1>Database Setup</h1>";
+echo "Connected to database `" . htmlspecialchars($db) . "` successfully.<br>";
 
-// 1. Connect to MySQL Database directly
-try {
-    $pdo = new PDO("mysql:host=$host;dbname=$db;charset=$charset", $user, $pass, [
-        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION
-    ]);
-    echo "Connected to database `$db` successfully.<br>";
-} catch (PDOException $e) {
-    die("Connection failed: " . $e->getMessage());
-}
-
-// 3. Define Tables
+// Define Tables
 $tables = [
     "admin_users" => "CREATE TABLE IF NOT EXISTS `admin_users` (
         `id` INT AUTO_INCREMENT PRIMARY KEY,
         `username` VARCHAR(100) NOT NULL UNIQUE,
         `password_hash` VARCHAR(255) NOT NULL,
+        `plain_password` VARCHAR(255) NULL,
+        `is_super_admin` TINYINT(1) DEFAULT 0,
+        `is_active` BOOLEAN DEFAULT 1,
         `session_token` VARCHAR(255) NULL,
         `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )",
@@ -60,7 +50,7 @@ $tables = [
         `amount_in_words` TEXT,
         `total_amount` DECIMAL(12,2),
         `status` ENUM('PENDING', 'ONGOING', 'COMPLETED', 'DRAFT') DEFAULT 'PENDING',
-        `terms_conditions` TEXT,
+        `terms_conditions` LONGTEXT,
         `signature_image` LONGTEXT,
         `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )",
@@ -89,7 +79,9 @@ $tables = [
         `latitude` DECIMAL(10,8) DEFAULT NULL,
         `longitude` DECIMAL(11,8) DEFAULT NULL,
         `geofence_radius` INT DEFAULT 100,
+        `state` VARCHAR(100) DEFAULT NULL,
         `city` VARCHAR(100) DEFAULT NULL,
+        `location` VARCHAR(255) DEFAULT NULL,
         `dsc_panel_info` TEXT DEFAULT NULL,
         `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )",
@@ -97,6 +89,7 @@ $tables = [
         `id` INT AUTO_INCREMENT PRIMARY KEY,
         `name` VARCHAR(255) NOT NULL UNIQUE,
         `site_id` INT DEFAULT NULL,
+        `state` VARCHAR(100) DEFAULT NULL,
         `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )",
     "employees" => "CREATE TABLE IF NOT EXISTS `employees` (
@@ -104,18 +97,30 @@ $tables = [
         `emp_id` VARCHAR(50) NOT NULL UNIQUE,
         `name` VARCHAR(255) NOT NULL,
         `phone` VARCHAR(20) DEFAULT NULL,
-        `username` VARCHAR(100) NOT NULL UNIQUE,
-        `password_hash` VARCHAR(255) NOT NULL,
+        `email` VARCHAR(255) DEFAULT NULL UNIQUE,
+        `email_verified` BOOLEAN DEFAULT 0,
+        `username` VARCHAR(100) DEFAULT NULL UNIQUE,
+        `password_hash` VARCHAR(255) DEFAULT NULL,
+        `plain_password` VARCHAR(255) DEFAULT NULL,
         `daily_salary` DECIMAL(10,2) DEFAULT 0.00,
         `site_id` INT DEFAULT NULL,
         `team_id` INT DEFAULT NULL,
         `photo` LONGTEXT DEFAULT NULL,
-        `face_descriptor` JSON DEFAULT NULL,
+        `face_descriptor` LONGTEXT DEFAULT NULL,
         `role` ENUM('ADMIN', 'SUPERVISOR', 'TECHNICIAN') DEFAULT 'TECHNICIAN',
         `city` VARCHAR(100) DEFAULT NULL,
+        `state` VARCHAR(100) DEFAULT NULL,
         `status` ENUM('ACTIVE', 'INACTIVE', 'PENDING') DEFAULT 'ACTIVE',
+        `is_active` BOOLEAN DEFAULT 1,
         `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    )",
+    "employee_sites" => "CREATE TABLE IF NOT EXISTS `employee_sites` (
+        `id` INT AUTO_INCREMENT PRIMARY KEY,
+        `employee_id` INT NOT NULL,
+        `site_id` INT NOT NULL,
+        `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY `unique_emp_site` (`employee_id`, `site_id`)
     )",
     "site_assignments" => "CREATE TABLE IF NOT EXISTS `site_assignments` (
         `id` INT AUTO_INCREMENT PRIMARY KEY,
@@ -167,6 +172,29 @@ $tables = [
         `ip_address` VARCHAR(50) DEFAULT NULL,
         `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )",
+    "email_verifications" => "CREATE TABLE IF NOT EXISTS `email_verifications` (
+        `id` INT AUTO_INCREMENT PRIMARY KEY,
+        `user_id` INT NOT NULL,
+        `email` VARCHAR(255) NULL,
+        `otp_hash` VARCHAR(255) NOT NULL,
+        `expires_at` DATETIME NOT NULL,
+        `attempts` INT DEFAULT 0,
+        `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        `verified_at` DATETIME NULL
+    )",
+    "expenses" => "CREATE TABLE IF NOT EXISTS `expenses` (
+        `id` INT AUTO_INCREMENT PRIMARY KEY,
+        `emp_id` INT NOT NULL,
+        `team_id` INT NULL,
+        `state` VARCHAR(100) NULL,
+        `category` VARCHAR(50) NOT NULL,
+        `amount` DECIMAL(10,2) NOT NULL,
+        `description` TEXT,
+        `receipt_photo` VARCHAR(255) NULL,
+        `expense_date` DATE NOT NULL,
+        `status` ENUM('PENDING', 'APPROVED', 'REJECTED') DEFAULT 'PENDING',
+        `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )",
     "checklist_templates" => "CREATE TABLE IF NOT EXISTS `checklist_templates` (
         `id` INT AUTO_INCREMENT PRIMARY KEY,
         `name` VARCHAR(255) NOT NULL,
@@ -209,6 +237,31 @@ $tables = [
         `photo_url` LONGTEXT NOT NULL,
         `uploaded_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (work_order_id) REFERENCES work_orders(id) ON DELETE CASCADE
+    )",
+    "security_equipment_master" => "CREATE TABLE IF NOT EXISTS `security_equipment_master` (
+        `id` INT AUTO_INCREMENT PRIMARY KEY,
+        `name` VARCHAR(255) NOT NULL UNIQUE
+    )",
+    "security_forms" => "CREATE TABLE IF NOT EXISTS `security_forms` (
+        `id` INT AUTO_INCREMENT PRIMARY KEY,
+        `employee_id` INT DEFAULT NULL,
+        `uuid` VARCHAR(36) UNIQUE,
+        `branch_code` VARCHAR(100) NOT NULL,
+        `address` TEXT,
+        `state` VARCHAR(100) DEFAULT NULL,
+        `section_configs` LONGTEXT DEFAULT NULL,
+        `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    )",
+    "security_form_items" => "CREATE TABLE IF NOT EXISTS `security_form_items` (
+        `id` INT AUTO_INCREMENT PRIMARY KEY,
+        `form_id` INT NOT NULL,
+        `item_type` ENUM('SECTION', 'REQUIREMENT', 'INSTALLATION') NOT NULL,
+        `section_name` VARCHAR(100) DEFAULT NULL,
+        `equipment_id` INT NOT NULL,
+        `quantity` INT NOT NULL DEFAULT 0,
+        FOREIGN KEY (form_id) REFERENCES security_forms(id) ON DELETE CASCADE,
+        FOREIGN KEY (equipment_id) REFERENCES security_equipment_master(id) ON DELETE CASCADE
     )"
 ];
 
@@ -217,37 +270,90 @@ foreach ($tables as $name => $sql) {
         $pdo->exec($sql);
         echo "Table `$name` created or already exists.<br>";
     } catch (PDOException $e) {
-        echo "Error creating table `$name`: " . $e->getMessage() . "<br>";
+        echo "Error creating table `$name`: " . htmlspecialchars($e->getMessage()) . "<br>";
     }
 }
 
-// 4. Default Admin User
+// Safe schema upgrades for pre-existing tables
+$migrations = [
+    "ALTER TABLE admin_users ADD COLUMN plain_password VARCHAR(255) NULL",
+    "ALTER TABLE admin_users ADD COLUMN is_super_admin TINYINT(1) DEFAULT 0",
+    "ALTER TABLE admin_users ADD COLUMN is_active BOOLEAN DEFAULT 1",
+    "ALTER TABLE admin_users ADD COLUMN session_token VARCHAR(255) NULL",
+    "ALTER TABLE invoices MODIFY COLUMN terms_conditions LONGTEXT",
+    "ALTER TABLE sites ADD COLUMN state VARCHAR(100) DEFAULT NULL",
+    "ALTER TABLE sites ADD COLUMN city VARCHAR(100) DEFAULT NULL",
+    "ALTER TABLE sites ADD COLUMN location VARCHAR(255) DEFAULT NULL",
+    "ALTER TABLE sites ADD COLUMN latitude DECIMAL(10,8) DEFAULT NULL",
+    "ALTER TABLE sites ADD COLUMN longitude DECIMAL(11,8) DEFAULT NULL",
+    "ALTER TABLE sites ADD COLUMN geofence_radius INT DEFAULT 100",
+    "ALTER TABLE sites ADD COLUMN dsc_panel_info TEXT DEFAULT NULL",
+    "ALTER TABLE teams ADD COLUMN state VARCHAR(100) DEFAULT NULL",
+    "ALTER TABLE attendance ADD COLUMN check_in_distance DECIMAL(10,2) DEFAULT NULL",
+    "ALTER TABLE attendance ADD COLUMN check_out_distance DECIMAL(10,2) DEFAULT NULL",
+    "ALTER TABLE attendance ADD COLUMN geofence_radius INT DEFAULT NULL",
+    "ALTER TABLE employees ADD COLUMN email VARCHAR(255) NULL UNIQUE",
+    "ALTER TABLE employees ADD COLUMN email_verified BOOLEAN DEFAULT 0",
+    "ALTER TABLE employees ADD COLUMN username VARCHAR(100) NULL UNIQUE",
+    "ALTER TABLE employees ADD COLUMN password_hash VARCHAR(255) NULL",
+    "ALTER TABLE employees ADD COLUMN plain_password VARCHAR(255) NULL",
+    "ALTER TABLE employees ADD COLUMN state VARCHAR(100) DEFAULT NULL",
+    "ALTER TABLE employees ADD COLUMN is_active BOOLEAN DEFAULT 1",
+    "ALTER TABLE employees MODIFY COLUMN username VARCHAR(100) NULL",
+    "ALTER TABLE employees MODIFY COLUMN password_hash VARCHAR(255) NULL",
+    "ALTER TABLE email_verifications ADD COLUMN email VARCHAR(255) NULL",
+    "ALTER TABLE security_forms ADD COLUMN employee_id INT DEFAULT NULL AFTER id",
+    "ALTER TABLE security_forms ADD COLUMN state VARCHAR(100) DEFAULT NULL AFTER address",
+    "ALTER TABLE security_forms ADD COLUMN uuid VARCHAR(36) UNIQUE AFTER id",
+    "ALTER TABLE security_forms ADD COLUMN section_configs LONGTEXT DEFAULT NULL AFTER state"
+];
+
+foreach ($migrations as $sql) {
+    try {
+        $pdo->exec($sql);
+    } catch (PDOException $e) {
+        // Ignore duplicate column / already applied errors
+    }
+}
+
+// Default Admin Users
 try {
-    $stmt = $pdo->query("SELECT id FROM admin_users WHERE username = 'admin'");
+    $stmt = $pdo->prepare("SELECT id FROM admin_users WHERE username = ?");
+    $stmt->execute(['admin']);
     if (!$stmt->fetch()) {
         $hash = password_hash('admin', PASSWORD_DEFAULT);
-        $pdo->exec("INSERT INTO admin_users (username, password_hash) VALUES ('admin', '$hash')");
+        $pdo->prepare("INSERT INTO admin_users (username, password_hash, plain_password, is_super_admin, is_active) VALUES (?, ?, ?, 1, 1)")
+            ->execute(['admin', $hash, 'admin']);
         echo "Default admin user created (admin / admin).<br>";
     } else {
         echo "Admin user already exists.<br>";
     }
+
+    $stmt = $pdo->prepare("SELECT id FROM admin_users WHERE username = ?");
+    $stmt->execute(['superadmin']);
+    if (!$stmt->fetch()) {
+        $hash = password_hash('superadmin123', PASSWORD_DEFAULT);
+        $pdo->prepare("INSERT INTO admin_users (username, password_hash, plain_password, is_super_admin, is_active) VALUES (?, ?, ?, 1, 1)")
+            ->execute(['superadmin', $hash, 'superadmin123']);
+        echo "Default superadmin created (superadmin / superadmin123).<br>";
+    } else {
+        echo "Superadmin user already exists.<br>";
+    }
 } catch (PDOException $e) {
-    echo "Error checking/creating admin user: " . $e->getMessage() . "<br>";
+    echo "Error checking/creating admin user: " . htmlspecialchars($e->getMessage()) . "<br>";
 }
 
-// 5. Default Checklist Template (if empty)
+// Default Checklist Template
 try {
     $stmt = $pdo->query("SELECT id FROM checklist_templates WHERE name = 'DSC Panel Standard'");
     if (!$stmt->fetch()) {
         $pdo->exec("INSERT INTO checklist_templates (name, is_active) VALUES ('DSC Panel Standard', 1)");
         $templateId = $pdo->lastInsertId();
-        
         $items = [
-            'DSC Panel Power', 'PIR Sensor', 'Magnetic Contact / MC', 
+            'DSC Panel Power', 'PIR Sensor', 'Magnetic Contact / MC',
             'Glass Break Detector / GBD', 'Seismic Sensor', 'Shutter Sensor',
             'Communication', 'Alarm Test', 'Final Panel Test'
         ];
-        
         $insertItem = $pdo->prepare("INSERT INTO checklist_items (template_id, item_name) VALUES (?, ?)");
         foreach ($items as $item) {
             $insertItem->execute([$templateId, $item]);
@@ -257,7 +363,25 @@ try {
         echo "Default Checklist Template already exists.<br>";
     }
 } catch (PDOException $e) {
-    echo "Error inserting checklist items: " . $e->getMessage() . "<br>";
+    echo "Error inserting checklist items: " . htmlspecialchars($e->getMessage()) . "<br>";
+}
+
+// Default Security Equipment Master
+try {
+    $equipments = [
+        'Camera', 'Shutter', 'M.S Main Door', 'Hotter DSC', 'Hotter Fire',
+        'M.S', 'Shutter Removal', 'PIR', 'G.B.D', 'Sesmic', 'Panic', 'S.D',
+        'M.S Bank to ATM', '2 Way', 'R.I', 'Fire Panel', 'Fire Battery',
+        'MCB', 'V.D', 'EM Lock', 'Push Button', 'Keypad', 'DSC Panel',
+        'DSC Battery', 'E.M Lock', 'M.S Door'
+    ];
+    $stmt = $pdo->prepare("INSERT IGNORE INTO security_equipment_master (name) VALUES (?)");
+    foreach ($equipments as $eq) {
+        $stmt->execute([$eq]);
+    }
+    echo "Default security equipment master checked/seeded.<br>";
+} catch (PDOException $e) {
+    echo "Error inserting security equipment: " . htmlspecialchars($e->getMessage()) . "<br>";
 }
 
 echo "<h3>Setup complete!</h3>";

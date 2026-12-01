@@ -49,6 +49,37 @@ const getAmountInWords = (amount) => {
     return res;
 };
 
+const DEFAULT_TERMS = [
+  "This bill is raised for the services/charges mentioned above.",
+  "Payment shall be made to the bank account details mentioned in this invoice.",
+  "Any applicable taxes, statutory deductions, or withholding shall be dealt with as mutually agreed between the parties.",
+  "Any discrepancy in this bill should be communicated to the vendor within 7 days of receipt.",
+  "This invoice is subject to mutual confirmation of the services/charges and supporting site records, where applicable."
+];
+
+const parseTerms = (terms) => {
+  if (!terms) return DEFAULT_TERMS;
+  if (Array.isArray(terms)) return terms;
+  if (typeof terms === 'string') {
+    try {
+      const parsed = JSON.parse(terms);
+      if (Array.isArray(parsed)) return parsed;
+      if (typeof parsed === 'string') {
+        try {
+          const secondParse = JSON.parse(parsed);
+          if (Array.isArray(secondParse)) return secondParse;
+        } catch {
+          return [parsed];
+        }
+      }
+    } catch (e) {
+      console.warn("Could not parse terms_conditions as JSON, using default:", e);
+      return DEFAULT_TERMS;
+    }
+  }
+  return DEFAULT_TERMS;
+};
+
 const InvoiceForm = () => {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -77,13 +108,7 @@ const InvoiceForm = () => {
       amount_in_words: '',
       status: 'PENDING',
       signature_image: null,
-      terms_conditions: [
-        "This bill is raised for the services/charges mentioned above.",
-        "Payment shall be made to the bank account details mentioned in this invoice.",
-        "Any applicable taxes, statutory deductions, or withholding shall be dealt with as mutually agreed between the parties.",
-        "Any discrepancy in this bill should be communicated to the vendor within 7 days of receipt.",
-        "This invoice is subject to mutual confirmation of the services/charges and supporting site records, where applicable."
-      ]
+      terms_conditions: DEFAULT_TERMS
     };
   });
 
@@ -255,16 +280,36 @@ const InvoiceForm = () => {
     try {
       const res = await api.get(`/invoices/${id}`);
       const { items: fetchedItems, ...invData } = res.data;
-      setInvoice({
+      
+      const safeTerms = parseTerms(invData.terms_conditions);
+
+      setInvoice(prev => ({
+        ...prev,
         ...invData,
+        client_name: invData.client_name || '',
+        client_address: invData.client_address || '',
+        payment_terms: invData.payment_terms || 'As mutually agreed',
         signature_image: invData.signature_image ?? null,
-        terms_conditions: invData.terms_conditions ? JSON.parse(invData.terms_conditions) : invoice.terms_conditions
-      });
-      if (fetchedItems && fetchedItems.length > 0) {
-        setItems(fetchedItems.map(item => ({...item, id: crypto.randomUUID()})));
+        terms_conditions: safeTerms
+      }));
+
+      if (fetchedItems && Array.isArray(fetchedItems) && fetchedItems.length > 0) {
+        setItems(fetchedItems.map(item => ({
+          ...item,
+          id: item.id || crypto.randomUUID(),
+          project_site_details: item.project_site_details || '',
+          client_project: item.client_project || '',
+          site_id: item.site_id || '',
+          location: item.location || '',
+          description: item.description || '',
+          qty: item.qty !== undefined ? item.qty : 1,
+          rate: item.rate !== undefined ? item.rate : 0,
+          amount: item.amount !== undefined ? item.amount : 0
+        })));
       }
     } catch (err) {
-      console.error(err);
+      console.error('Error loading invoice:', err);
+      toast.error('Failed to load invoice details');
     } finally {
       setLoading(false);
     }
@@ -416,7 +461,7 @@ const InvoiceForm = () => {
              <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
                 <label className="text-sm font-semibold text-gray-600 dark:text-gray-300">Date:</label>
                 <DatePicker
-                  selected={invoice.invoice_date ? new Date(invoice.invoice_date) : null}
+                  selected={invoice.invoice_date && !isNaN(new Date(invoice.invoice_date).getTime()) ? new Date(invoice.invoice_date) : null}
                   onChange={(date) => {
                     if (date) {
                       // Add timezone offset to prevent date shifting backwards due to UTC
@@ -608,16 +653,16 @@ const InvoiceForm = () => {
           <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800 p-6">
             <h2 className="text-lg font-bold text-primary mb-4 border-b border-gray-100 dark:border-gray-800 pb-2">Terms & Conditions</h2>
             <div className="space-y-2">
-              {invoice.terms_conditions.map((term, i) => (
+              {(Array.isArray(invoice.terms_conditions) ? invoice.terms_conditions : DEFAULT_TERMS).map((term, i) => (
                 <div key={i} className="flex items-start gap-2">
                   <span className="text-sm font-bold text-primary mt-1.5">{i + 1}.</span>
                   <input 
                     type="text" 
                     value={term}
                     onChange={(e) => {
-                      const newTerms = [...invoice.terms_conditions];
-                      newTerms[i] = e.target.value;
-                      setInvoice({...invoice, terms_conditions: newTerms});
+                      const currentTerms = Array.isArray(invoice.terms_conditions) ? [...invoice.terms_conditions] : [...DEFAULT_TERMS];
+                      currentTerms[i] = e.target.value;
+                      setInvoice(prev => ({ ...prev, terms_conditions: currentTerms }));
                     }}
                     className="flex-1 border-b border-gray-200 dark:border-gray-700 hover:border-primary focus:border-primary focus:outline-none py-1 text-sm text-gray-700 dark:text-gray-300 transition-colors"
                   />

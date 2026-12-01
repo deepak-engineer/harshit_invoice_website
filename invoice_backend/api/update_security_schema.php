@@ -1,5 +1,5 @@
 <?php
-require_once 'db.php';
+require_once __DIR__ . '/db.php';
 
 $sql = "
 CREATE TABLE IF NOT EXISTS `security_equipment_master` (
