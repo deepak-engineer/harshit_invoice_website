@@ -196,10 +196,10 @@ const Layout = () => {
       </div>
 
       {/* Main Content */}
-      <main className="relative flex-1 flex flex-col md:overflow-hidden pt-16 md:pt-0 bg-[#FAFAFA] dark:bg-[#09090B]">
+      <main className="relative flex-1 w-full min-w-0 flex flex-col md:overflow-hidden pt-16 md:pt-0 bg-[#FAFAFA] dark:bg-[#09090B]">
         <div className="pointer-events-none absolute inset-0 bg-arch-grid opacity-45" aria-hidden="true" />
         <div className="relative z-10 flex-1 overflow-y-auto p-4 md:p-6 lg:p-8 custom-scrollbar">
-          <div className="mx-auto max-w-7xl">
+          <div className="w-full">
             <Outlet />
           </div>
         </div>

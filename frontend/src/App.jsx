@@ -118,8 +118,8 @@ function App() {
 
               {/* Existing Admin Features */}
               <Route path="invoices" element={<Dashboard />} />
-              <Route path="invoice/new" element={<InvoiceForm />} />
-              <Route path="invoice/:id/edit" element={<InvoiceForm />} />
+              <Route path="invoice/new" element={<InvoiceForm key="invoice-new" />} />
+              <Route path="invoice/:id/edit" element={<InvoiceForm key="invoice-edit" />} />
               <Route path="settings" element={<VendorSettings />} />
             </Route>
           </Route>

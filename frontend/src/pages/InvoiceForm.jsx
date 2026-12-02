@@ -86,17 +86,32 @@ const parseTerms = (terms) => {
   return DEFAULT_TERMS;
 };
 
+const createItemId = () => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `item-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+};
+
+const safeParseDraft = (key) => {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
 const InvoiceForm = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(id ? true : false);
   const [saving, setSaving] = useState(false);
-  
+
   const [invoice, setInvoice] = useState(() => {
     if (!id) {
-      const saved = localStorage.getItem('draft_invoice');
-      if (saved) {
-        const parsed = JSON.parse(saved);
+      const parsed = safeParseDraft('draft_invoice');
+      if (parsed && typeof parsed === 'object') {
         if (parsed.signature_image === '') parsed.signature_image = null;
         return parsed;
       }
@@ -120,8 +135,8 @@ const InvoiceForm = () => {
 
   const [vendor, setVendor] = useState(() => {
     if (!id) {
-      const saved = localStorage.getItem('draft_vendor');
-      if (saved) return JSON.parse(saved);
+      const parsed = safeParseDraft('draft_vendor');
+      if (parsed && typeof parsed === 'object') return parsed;
     }
     return {
       name: '',
@@ -139,10 +154,10 @@ const InvoiceForm = () => {
 
   const [items, setItems] = useState(() => {
     if (!id) {
-      const saved = localStorage.getItem('draft_items');
-      if (saved) return JSON.parse(saved);
+      const parsed = safeParseDraft('draft_items');
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
     }
-    return [{ id: crypto.randomUUID(), description: '', qty: 1, rate: 0, amount: 0, project_site_details: '', client_project: '', site_id: '', location: '' }];
+    return [{ id: createItemId(), description: '', qty: 1, rate: 0, amount: 0, project_site_details: '', client_project: '', site_id: '', location: '' }];
   });
 
   useEffect(() => {
@@ -302,7 +317,7 @@ const InvoiceForm = () => {
       if (fetchedItems && Array.isArray(fetchedItems) && fetchedItems.length > 0) {
         setItems(fetchedItems.map(item => ({
           ...item,
-          id: item.id || crypto.randomUUID(),
+          id: item.id || createItemId(),
           project_site_details: item.project_site_details || '',
           client_project: item.client_project || '',
           site_id: item.site_id || '',
@@ -345,7 +360,20 @@ const InvoiceForm = () => {
   };
 
   const addItem = () => {
-    setItems([...items, { id: crypto.randomUUID(), description: '', qty: 1, rate: 0, amount: 0 }]);
+    setItems([
+      ...items,
+      {
+        id: createItemId(),
+        description: '',
+        qty: 1,
+        rate: 0,
+        amount: 0,
+        project_site_details: '',
+        client_project: '',
+        site_id: '',
+        location: ''
+      }
+    ]);
   };
 
   const removeItem = (itemId) => {
@@ -366,8 +394,13 @@ const InvoiceForm = () => {
       await api.post('/vendors', vendor);
 
       // 2. Save invoice
+      const firstItem = items[0] || {};
       const payload = {
         ...invoice,
+        project_site_details: invoice.project_site_details || firstItem.project_site_details || '',
+        client_project: invoice.client_project || firstItem.client_project || '',
+        site_id: invoice.site_id || firstItem.site_id || '',
+        location: invoice.location || firstItem.location || '',
         total_amount: calculateTotal(),
         items: items.map((item, index) => ({ ...item, sr_no: index + 1 })),
         terms_conditions: JSON.stringify(invoice.terms_conditions)
@@ -396,7 +429,7 @@ const InvoiceForm = () => {
   if (loading) return <LoadingView label="Loading invoice..." />;
 
   return (
-    <div className="max-w-6xl mx-auto pb-20 font-sans pt-2">
+    <div className="w-full pb-20 font-sans pt-2">
       {/* Top Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <Button
@@ -506,6 +539,7 @@ const InvoiceForm = () => {
                   }
                 }}
                 dateFormat="dd/MM/yyyy"
+                popperClassName="z-[60]"
                 className="border border-zinc-200 dark:border-white/15 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-50 rounded-lg px-3 py-1.5 text-sm font-mono focus:border-[#3E0F8D] dark:focus:border-[#9564DD] outline-none w-44 text-right"
                 wrapperClassName="w-44"
               />
@@ -597,9 +631,9 @@ const InvoiceForm = () => {
 
         {/* Line Items Card */}
         <div className="rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#121216] shadow-card overflow-hidden">
-          <div className="p-4 sm:p-5 border-b border-zinc-200/70 dark:border-white/10 bg-zinc-950 text-white flex justify-between items-center">
+          <div className="p-4 sm:p-5 border-b border-zinc-200/70 dark:border-white/10 bg-zinc-50/90 dark:bg-white/[0.04] flex justify-between items-center">
             <div className="flex items-center gap-2.5">
-              <h2 className="font-display text-lg font-semibold text-white">Line Items</h2>
+              <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50">Line Items</h2>
               <Badge variant="purple" label={`${items.length} ${items.length === 1 ? 'Item' : 'Items'}`} />
             </div>
             <Button
@@ -789,22 +823,24 @@ const InvoiceForm = () => {
               {(Array.isArray(invoice.terms_conditions) ? invoice.terms_conditions : DEFAULT_TERMS).map(
                 (term, i) => (
                   <div key={i} className="flex items-center gap-2.5">
-                    <span className="font-mono text-xs font-bold text-zinc-500 dark:text-zinc-400 w-5">
+                    <span className="font-mono text-xs font-bold text-zinc-500 dark:text-zinc-400 w-5 shrink-0">
                       0{i + 1}
                     </span>
-                    <TextInput
-                      label={`Term ${i + 1}`}
-                      isLabelHidden
-                      value={term}
-                      onChange={(val) => {
-                        const currentTerms = Array.isArray(invoice.terms_conditions)
-                          ? [...invoice.terms_conditions]
-                          : [...DEFAULT_TERMS];
-                        currentTerms[i] = val;
-                        setInvoice((prev) => ({ ...prev, terms_conditions: currentTerms }));
-                      }}
-                      width="100%"
-                    />
+                    <div className="flex-1 min-w-0">
+                      <TextInput
+                        label={`Term ${i + 1}`}
+                        isLabelHidden
+                        value={term}
+                        onChange={(val) => {
+                          const currentTerms = Array.isArray(invoice.terms_conditions)
+                            ? [...invoice.terms_conditions]
+                            : [...DEFAULT_TERMS];
+                          currentTerms[i] = val;
+                          setInvoice((prev) => ({ ...prev, terms_conditions: currentTerms }));
+                        }}
+                        width="100%"
+                      />
+                    </div>
                   </div>
                 )
               )}

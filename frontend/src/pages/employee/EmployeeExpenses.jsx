@@ -78,7 +78,7 @@ const EmployeeExpenses = () => {
     };
 
     return (
-        <div className="space-y-6 max-w-4xl mx-auto">
+        <div className="space-y-6 w-full">
             <PageHeader
                 eyebrow="Employee Portal"
                 title="My Expenses"
