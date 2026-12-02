@@ -1,17 +1,24 @@
 <?php
 // Function to load .env file
 function loadEnv($path) {
-    if (!file_exists($path)) {
-        return;
+    if (!file_exists($path) || !is_readable($path)) {
+        return false;
     }
-    
+
     $lines = file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-    foreach ($lines as $line) {
+    if (!is_array($lines)) {
+        return false;
+    }
+
+    foreach ($lines as $idx => $line) {
+        if ($idx === 0) {
+            $line = preg_replace('/^\xEF\xBB\xBF/', '', $line);
+        }
         $trimmed = trim($line);
         if ($trimmed === '' || strpos($trimmed, '#') === 0 || strpos($trimmed, '=') === false) {
             continue;
         }
-        
+
         list($name, $value) = explode('=', $trimmed, 2);
         $name = trim($name);
         $value = trim($value);
@@ -21,20 +28,46 @@ function loadEnv($path) {
         )) {
             $value = substr($value, 1, -1);
         }
-        
-        putenv(sprintf('%s=%s', $name, $value));
+
+        if (function_exists('putenv')) {
+            @putenv(sprintf('%s=%s', $name, $value));
+        }
         $_ENV[$name] = $value;
         $_SERVER[$name] = $value;
     }
+    return true;
 }
 
-// Load backend .env file
-$envPath = __DIR__ . '/../.env';
-loadEnv($envPath);
+function getEnvSetting($keys, $default = null) {
+    foreach ((array)$keys as $key) {
+        if (isset($_ENV[$key]) && $_ENV[$key] !== '') {
+            return $_ENV[$key];
+        }
+        if (isset($_SERVER[$key]) && $_SERVER[$key] !== '') {
+            return $_SERVER[$key];
+        }
+        $val = getenv($key);
+        if ($val !== false && $val !== '') {
+            return $val;
+        }
+    }
+    return $default;
+}
+
+// Load backend .env file (support invoice_backend/.env or invoice_backend/api/.env)
+$envCandidates = [__DIR__ . '/../.env', __DIR__ . '/.env'];
+$loadedEnvFile = false;
+foreach ($envCandidates as $candidatePath) {
+    if (loadEnv($candidatePath)) {
+        $loadedEnvFile = true;
+        break;
+    }
+}
 
 $httpHost = $_SERVER['HTTP_HOST'] ?? '';
 $isLocalEnv = php_sapi_name() === 'cli' || strpos($httpHost, 'localhost') !== false || strpos($httpHost, '127.0.0.1') !== false;
-if (!$isLocalEnv && getenv('DB_NAME') === false && !file_exists($envPath)) {
+$configuredDbName = getEnvSetting(['DB_NAME', 'DATABASE_NAME', 'MYSQL_DATABASE']);
+if (!$isLocalEnv && $configuredDbName === null && !$loadedEnvFile) {
     header('Content-Type: application/json');
     http_response_code(500);
     echo json_encode([
@@ -44,10 +77,10 @@ if (!$isLocalEnv && getenv('DB_NAME') === false && !file_exists($envPath)) {
 }
 
 // c:\Users\Morningstar\Desktop\harshit_invoice_website\backend\api\db.php
-$host = getenv('DB_HOST') ?: 'localhost';
-$db   = getenv('DB_NAME') ?: 'harshit_invoice';
-$user = getenv('DB_USER') ?: 'root';
-$pass = getenv('DB_PASS') !== false ? getenv('DB_PASS') : '';
+$host = getEnvSetting(['DB_HOST', 'MYSQL_HOST'], 'localhost');
+$db   = getEnvSetting(['DB_NAME', 'DATABASE_NAME', 'MYSQL_DATABASE'], 'harshit_invoice');
+$user = getEnvSetting(['DB_USER', 'DB_USERNAME', 'DATABASE_USER', 'MYSQL_USER'], 'root');
+$pass = getEnvSetting(['DB_PASS', 'DB_PASSWORD', 'DATABASE_PASSWORD', 'MYSQL_PASSWORD'], '');
 $charset = 'utf8mb4';
 
 $dsn = "mysql:host=$host;dbname=$db;charset=$charset";

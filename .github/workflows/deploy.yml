@@ -115,10 +115,10 @@ jobs:
       # 5.2 Configure Backend .env from GitHub Secrets (if provided)
       - name: Configure Backend Environment
         env:
-          DB_HOST: ${{ secrets.DB_HOST }}
-          DB_NAME: ${{ secrets.DB_NAME || secrets.DATABASE_NAME }}
-          DB_USER: ${{ secrets.DB_USER || secrets.DB_USERNAME }}
-          DB_PASS: ${{ secrets.DB_PASS || secrets.DB_PASSWORD }}
+          DB_HOST: ${{ secrets.DB_HOST || secrets.MYSQL_HOST }}
+          DB_NAME: ${{ secrets.DB_NAME || secrets.DATABASE_NAME || secrets.MYSQL_DATABASE }}
+          DB_USER: ${{ secrets.DB_USER || secrets.DB_USERNAME || secrets.DATABASE_USER || secrets.MYSQL_USER }}
+          DB_PASS: ${{ secrets.DB_PASS || secrets.DB_PASSWORD || secrets.DATABASE_PASSWORD || secrets.MYSQL_PASSWORD }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           RESEND_FROM_EMAIL: ${{ secrets.RESEND_FROM_EMAIL }}
         run: |
