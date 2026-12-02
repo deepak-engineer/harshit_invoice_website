@@ -206,28 +206,28 @@ const Login = () => {
         <ShootingStars variant="white-mini" />
 
         {/* Centered Glassmorphic Card */}
-        <div className="relative z-10 w-full max-w-[440px]">
-          <div className="rounded-3xl border border-white/12 bg-zinc-900/75 backdrop-blur-2xl shadow-[0_28px_90px_-20px_rgba(0,0,0,0.9)] overflow-hidden">
+        <div className="relative z-10 w-full max-w-[408px]">
+          <div className="rounded-2xl border border-white/12 bg-zinc-900/80 backdrop-blur-2xl shadow-[0_24px_80px_-20px_rgba(0,0,0,0.92)] ring-1 ring-white/5 overflow-hidden">
             <div className="h-[1px] w-full bg-gradient-to-r from-transparent via-white/30 to-transparent" />
-            <div className="p-7 sm:p-10">
+            <div className="p-6 sm:p-8">
               {/* Transparent Brand Header */}
-              <div className="text-center mb-7">
-                <div className="flex justify-center mb-5">
-                  <CronsLogo mode="dark" className="w-64 sm:w-72 h-auto" />
+              <div className="text-center mb-6">
+                <div className="flex justify-center mb-4">
+                  <CronsLogo mode="dark" className="w-40 sm:w-44 h-auto opacity-95" />
                 </div>
 
-                <div className="inline-flex items-center gap-2 mb-3">
+                <div className="inline-flex items-center gap-2 mb-2.5">
                   <Badge
                     variant="purple"
                     label="CRONS WORKSPACE"
-                    icon={<ShieldCheck className="w-3.5 h-3.5" />}
+                    icon={<ShieldCheck className="w-3 h-3" />}
                   />
                 </div>
 
-                <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
+                <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-white">
                   {showOtpScreen ? 'Verify Login' : 'Welcome Back'}
                 </h1>
-                <p className="text-sm text-zinc-400 mt-1.5">
+                <p className="text-xs sm:text-sm text-zinc-400 mt-1">
                   {showOtpScreen
                     ? 'Enter the 6-digit verification code sent to your email'
                     : 'Sign in to manage invoices, sites & attendance'}
