@@ -122,20 +122,23 @@ jobs:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           RESEND_FROM_EMAIL: ${{ secrets.RESEND_FROM_EMAIL }}
         run: |
-          if [[ -n "$DB_NAME" && -n "$DB_USER" && -n "$DB_PASS" ]]; then
+          if [[ -n "$DB_PASS" ]]; then
+            DB_HOST="${DB_HOST:-localhost}"
+            DB_NAME="${DB_NAME:-u101035553_invoice}"
+            DB_USER="${DB_USER:-u101035553_invoice}"
             echo "HAS_DB_SECRETS=true" >> "$GITHUB_ENV"
             {
-              echo "DB_HOST=${DB_HOST:-localhost}"
-              echo "DB_NAME=$DB_NAME"
-              echo "DB_USER=$DB_USER"
-              echo "DB_PASS=$DB_PASS"
-              if [[ -n "$RESEND_API_KEY" ]]; then echo "RESEND_API_KEY=$RESEND_API_KEY"; fi
-              if [[ -n "$RESEND_FROM_EMAIL" ]]; then echo "RESEND_FROM_EMAIL=$RESEND_FROM_EMAIL"; fi
+              printf 'DB_HOST=%s\n' "$DB_HOST"
+              printf 'DB_NAME=%s\n' "$DB_NAME"
+              printf 'DB_USER=%s\n' "$DB_USER"
+              printf 'DB_PASS=%s\n' "$DB_PASS"
+              if [[ -n "$RESEND_API_KEY" ]]; then printf 'RESEND_API_KEY=%s\n' "$RESEND_API_KEY"; fi
+              if [[ -n "$RESEND_FROM_EMAIL" ]]; then printf 'RESEND_FROM_EMAIL=%s\n' "$RESEND_FROM_EMAIL"; fi
             } > deploy_folder/invoice_backend/.env
             echo "Generated deploy_folder/invoice_backend/.env from GitHub Secrets."
           else
             echo "HAS_DB_SECRETS=false" >> "$GITHUB_ENV"
-            echo "DB_NAME/DB_USER/DB_PASS GitHub Secrets not set; preserving existing server .env."
+            echo "DB_PASS GitHub Secret not set; preserving existing server .env."
           fi
 
       # 5.5 Validate & Sanitize FTP Server Secret Format + Test Port 21
