@@ -1,144 +1,147 @@
 import React, { useEffect, useState } from 'react';
-import { Users, UserCheck, Briefcase, MapPin } from 'lucide-react';
+import { Users, UserCheck, Briefcase, LayoutDashboard } from 'lucide-react';
+import { PageHeader, StatCard, StatusBadge, LoadingView } from '../../components/ui/AstryxUI';
 import api from '../../utils/api';
 
 const AdminDashboard = () => {
-    const [stats, setStats] = useState({
-        total_employees: 0,
-        present_today: 0,
-        working_now: 0,
-        live_attendance: []
-    });
-    const [loading, setLoading] = useState(true);
+  const [stats, setStats] = useState({
+    total_employees: 0,
+    present_today: 0,
+    working_now: 0,
+    live_attendance: [],
+  });
+  const [loading, setLoading] = useState(true);
 
-    const fetchStats = async () => {
-        try {
-            const res = await api.get('/admin/dashboard');
-            setStats(res.data);
-        } catch (error) {
-            console.error('Failed to fetch dashboard stats', error);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    useEffect(() => {
-        fetchStats();
-        const interval = setInterval(fetchStats, 60000); // Poll every minute
-        return () => clearInterval(interval);
-    }, []);
-
-    if (loading) {
-        return (
-            <div className="flex justify-center items-center h-64">
-                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
-            </div>
-        );
+  const fetchStats = async () => {
+    try {
+      const res = await api.get('/admin/dashboard');
+      setStats(res.data);
+    } catch (error) {
+      console.error('Failed to fetch dashboard stats', error);
+    } finally {
+      setLoading(false);
     }
+  };
 
-    return (
-        <div className="space-y-6">
-            <h1 className="text-2xl font-bold text-gray-800 dark:text-white/90">Admin Dashboard</h1>
+  useEffect(() => {
+    fetchStats();
+    const interval = setInterval(fetchStats, 60000);
+    return () => clearInterval(interval);
+  }, []);
 
-            {/* Stats Cards */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 md:gap-6">
-                {/* Total Employees */}
-                <div className="rounded-2xl border border-gray-200 bg-white p-5 md:p-6 dark:border-gray-800 dark:bg-white/3">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gray-100 dark:bg-gray-800">
-                        <Users className="size-6 text-gray-800 dark:text-white/90" />
-                    </div>
-                    <div className="mt-5 flex items-end justify-between">
-                        <div>
-                            <span className="text-sm text-gray-500 dark:text-gray-400">Total Employees</span>
-                            <h4 className="mt-2 text-2xl font-bold text-gray-800 dark:text-white/90">{stats.total_employees}</h4>
-                        </div>
-                    </div>
-                </div>
-                
-                {/* Present Today */}
-                <div className="rounded-2xl border border-gray-200 bg-white p-5 md:p-6 dark:border-gray-800 dark:bg-white/3">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gray-100 dark:bg-gray-800">
-                        <UserCheck className="size-6 text-gray-800 dark:text-white/90" />
-                    </div>
-                    <div className="mt-5 flex items-end justify-between">
-                        <div>
-                            <span className="text-sm text-gray-500 dark:text-gray-400">Present Today</span>
-                            <h4 className="mt-2 text-2xl font-bold text-gray-800 dark:text-white/90">{stats.present_today}</h4>
-                        </div>
-                    </div>
-                </div>
+  if (loading) {
+    return <LoadingView label="Loading dashboard metrics..." />;
+  }
 
-                {/* Working Now */}
-                <div className="rounded-2xl border border-gray-200 bg-white p-5 md:p-6 dark:border-gray-800 dark:bg-white/3">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gray-100 dark:bg-gray-800">
-                        <Briefcase className="size-6 text-gray-800 dark:text-white/90" />
-                    </div>
-                    <div className="mt-5 flex items-end justify-between">
-                        <div>
-                            <span className="text-sm text-gray-500 dark:text-gray-400">Working Now</span>
-                            <h4 className="mt-2 text-2xl font-bold text-gray-800 dark:text-white/90">{stats.working_now}</h4>
-                        </div>
-                    </div>
-                </div>
-            </div>
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="01 // Overview"
+        title="Admin Dashboard"
+        subtitle="Real-time workforce attendance and operational metrics"
+        icon={LayoutDashboard}
+      />
 
-            {/* Live Attendance */}
-            <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white px-4 pt-4 pb-3 sm:px-6 dark:border-gray-800 dark:bg-white/3">
-                <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                        <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">
-                            Live Attendance Today
-                        </h3>
-                    </div>
-                </div>
+      {/* Stats Cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 md:gap-6">
+        <StatCard
+          label="Total Employees"
+          value={stats.total_employees}
+          icon={Users}
+          hint="DIRECTORY"
+        />
+        <StatCard
+          label="Present Today"
+          value={stats.present_today}
+          icon={UserCheck}
+          hint="TODAY"
+        />
+        <StatCard
+          label="Working Now"
+          value={stats.working_now}
+          icon={Briefcase}
+          hint="LIVE"
+        />
+      </div>
 
-                <div className="w-full">
-                    <table className="w-full">
-                        <thead className="border-y border-gray-100 dark:border-gray-800">
-                            <tr>
-                                <th className="py-2 md:py-3 text-start text-[10px] md:text-xs font-medium text-gray-500 dark:text-gray-400 px-1 md:px-2">Employee</th>
-                                <th className="py-2 md:py-3 text-start text-[10px] md:text-xs font-medium text-gray-500 dark:text-gray-400 px-1 md:px-2">Site</th>
-                                <th className="py-2 md:py-3 text-start text-[10px] md:text-xs font-medium text-gray-500 dark:text-gray-400 px-1 md:px-2">Check In</th>
-                                <th className="py-2 md:py-3 text-start text-[10px] md:text-xs font-medium text-gray-500 dark:text-gray-400 px-1 md:px-2 hidden sm:table-cell">Check Out</th>
-                                <th className="py-2 md:py-3 text-start text-[10px] md:text-xs font-medium text-gray-500 dark:text-gray-400 px-1 md:px-2 text-right">Status</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-                            {stats.live_attendance.length === 0 ? (
-                                <tr>
-                                    <td colSpan="5" className="py-8 text-center text-sm text-gray-500 dark:text-gray-400">
-                                        No attendance recorded today
-                                    </td>
-                                </tr>
-                            ) : (
-                                stats.live_attendance.map((record) => (
-                                    <tr key={record.id}>
-                                        <td className="py-2 md:py-3 px-1 md:px-2 text-[10px] md:text-sm font-medium text-gray-800 dark:text-white/90 truncate max-w-[80px] md:max-w-none">{record.emp_name}</td>
-                                        <td className="py-2 md:py-3 px-1 md:px-2 text-[10px] md:text-sm text-gray-500 dark:text-gray-400 truncate max-w-[60px] md:max-w-none">{record.site_name || 'N/A'}</td>
-                                        <td className="py-2 md:py-3 px-1 md:px-2 text-[10px] md:text-sm text-gray-500 dark:text-gray-400">{new Date(record.check_in_time).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</td>
-                                        <td className="py-2 md:py-3 px-1 md:px-2 text-[10px] md:text-sm text-gray-500 dark:text-gray-400 hidden sm:table-cell">
-                                            {record.check_out_time ? new Date(record.check_out_time).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : '-'}
-                                        </td>
-                                        <td className="py-2 md:py-3 px-1 md:px-2 text-right">
-                                            {record.status === 'WORKING' ? (
-                                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-600/20 dark:bg-amber-400/10 dark:text-amber-400 dark:ring-amber-400/20">
-                                                    Working
-                                                </span>
-                                            ) : (
-                                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-50 text-green-700 ring-1 ring-inset ring-green-600/20 dark:bg-green-500/10 dark:text-green-400 dark:ring-green-500/20">
-                                                    {record.status}
-                                                </span>
-                                            )}
-                                        </td>
-                                    </tr>
-                                ))
-                            )}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
+      {/* Live Attendance */}
+      <div className="rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#121216] shadow-card overflow-hidden">
+        <div className="px-5 py-4 border-b border-zinc-200/70 dark:border-white/10 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h3 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50">
+              Live Attendance Today
+            </h3>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              Auto-refreshes every 60 seconds
+            </p>
+          </div>
+          <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+            {stats.live_attendance.length} Check-ins
+          </span>
         </div>
-    );
+
+        <div className="w-full overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-zinc-200/70 dark:border-white/10 bg-zinc-50/60 dark:bg-white/[0.02] font-mono text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                <th className="py-3 px-4 md:px-6 font-medium">Employee</th>
+                <th className="py-3 px-4 md:px-6 font-medium">Site</th>
+                <th className="py-3 px-4 md:px-6 font-medium">Check In</th>
+                <th className="py-3 px-4 md:px-6 font-medium hidden sm:table-cell">Check Out</th>
+                <th className="py-3 px-4 md:px-6 font-medium text-right">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-200/60 dark:divide-white/8">
+              {stats.live_attendance.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan="5"
+                    className="py-10 text-center text-sm text-zinc-500 dark:text-zinc-400"
+                  >
+                    No attendance recorded today
+                  </td>
+                </tr>
+              ) : (
+                stats.live_attendance.map((record) => (
+                  <tr
+                    key={record.id}
+                    className="hover:bg-zinc-50/70 dark:hover:bg-white/[0.03] transition-colors"
+                  >
+                    <td className="py-3 px-4 md:px-6 text-xs md:text-sm font-semibold text-zinc-950 dark:text-zinc-50 truncate max-w-[110px] md:max-w-none">
+                      {record.emp_name}
+                    </td>
+                    <td className="py-3 px-4 md:px-6 text-xs md:text-sm text-zinc-600 dark:text-zinc-400 truncate max-w-[90px] md:max-w-none">
+                      {record.site_name || 'N/A'}
+                    </td>
+                    <td className="py-3 px-4 md:px-6 font-mono text-xs text-zinc-600 dark:text-zinc-400">
+                      {new Date(record.check_in_time).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </td>
+                    <td className="py-3 px-4 md:px-6 font-mono text-xs text-zinc-600 dark:text-zinc-400 hidden sm:table-cell">
+                      {record.check_out_time
+                        ? new Date(record.check_out_time).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })
+                        : '-'}
+                    </td>
+                    <td className="py-3 px-4 md:px-6 text-right">
+                      <StatusBadge
+                        status={record.status}
+                        label={record.status === 'WORKING' ? 'Working' : record.status}
+                      />
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
 };
 
 export default AdminDashboard;

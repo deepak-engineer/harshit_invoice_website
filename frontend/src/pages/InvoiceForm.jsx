@@ -1,6 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Save, Plus, Trash2, ArrowLeft, Download, FileText, FileSpreadsheet, Undo, Redo } from 'lucide-react';
+import { Button } from '@astryxdesign/core/Button';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { TextArea } from '@astryxdesign/core/TextArea';
+import { Badge } from '@astryxdesign/core/Badge';
+import { LoadingView } from '../components/ui/AstryxUI';
+import { Save, Plus, Trash2, ArrowLeft, FileText, FileSpreadsheet, Undo, Redo } from 'lucide-react';
 import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
 import toast from 'react-hot-toast';
@@ -387,315 +393,455 @@ const InvoiceForm = () => {
     }
   };
 
-  if (loading) return <div className="p-8 text-center text-gray-500 dark:text-gray-400">Loading invoice...</div>;
+  if (loading) return <LoadingView label="Loading invoice..." />;
 
   return (
-    <div className="max-w-6xl mx-auto pb-20 font-sans px-4 sm:px-6 lg:px-8 pt-4">
+    <div className="max-w-6xl mx-auto pb-20 font-sans pt-2">
       {/* Top Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
-        <button onClick={() => navigate('/')} className="flex items-center text-gray-600 dark:text-gray-300 hover:text-primary transition-colors font-medium">
-          <ArrowLeft className="w-5 h-5 mr-2" />
-          Back to Dashboard
-        </button>
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center bg-gray-100 rounded-lg p-1">
-            <button
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+        <Button
+          variant="ghost"
+          size="md"
+          icon={<ArrowLeft className="w-4 h-4" />}
+          label="Back to Invoices"
+          onClick={() => navigate('/admin/invoices')}
+        />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="inline-flex items-center rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-zinc-900 p-1 gap-1">
+            <IconButton
+              variant="ghost"
+              size="sm"
+              label="Undo"
+              tooltip="Undo"
+              isDisabled={!canUndo}
+              icon={<Undo className="w-4 h-4" />}
               onClick={handleUndo}
-              disabled={!canUndo}
-              className={`p-2 rounded-md flex items-center justify-center transition-colors ${canUndo ? 'text-gray-700 dark:text-gray-300 hover:bg-white dark:bg-gray-800 hover:shadow-sm' : 'text-gray-400 cursor-not-allowed'}`}
-              title="Undo"
-            >
-              <Undo className="w-4 h-4" />
-            </button>
-            <button
+            />
+            <IconButton
+              variant="ghost"
+              size="sm"
+              label="Redo"
+              tooltip="Redo"
+              isDisabled={!canRedo}
+              icon={<Redo className="w-4 h-4" />}
               onClick={handleRedo}
-              disabled={!canRedo}
-              className={`p-2 rounded-md flex items-center justify-center transition-colors ${canRedo ? 'text-gray-700 dark:text-gray-300 hover:bg-white dark:bg-gray-800 hover:shadow-sm' : 'text-gray-400 cursor-not-allowed'}`}
-              title="Redo"
-            >
-              <Redo className="w-4 h-4" />
-            </button>
+            />
           </div>
           {id && (
             <>
-              <button
-                onClick={() => window.location.href = `${import.meta.env.VITE_API_URL || '/invoice_backend/api'}/invoices/${id}/pdf`}
-                className="flex items-center space-x-2 bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg font-medium shadow-md transition-all"
-              >
-                <FileText className="w-4 h-4" />
-                <span>PDF</span>
-              </button>
-              <button
-                onClick={() => window.location.href = `${import.meta.env.VITE_API_URL || '/invoice_backend/api'}/invoices/${id}/excel`}
-                className="flex items-center space-x-2 bg-emerald-500 hover:bg-emerald-600 text-white px-4 py-2 rounded-lg font-medium shadow-md transition-all"
-              >
-                <FileSpreadsheet className="w-4 h-4" />
-                <span>Excel</span>
-              </button>
+              <Button
+                variant="secondary"
+                size="md"
+                icon={<FileText className="w-4 h-4" />}
+                label="PDF"
+                onClick={() => {
+                  window.location.href = `${import.meta.env.VITE_API_URL || '/invoice_backend/api'}/invoices/${id}/pdf`;
+                }}
+              />
+              <Button
+                variant="secondary"
+                size="md"
+                icon={<FileSpreadsheet className="w-4 h-4" />}
+                label="Excel"
+                onClick={() => {
+                  window.location.href = `${import.meta.env.VITE_API_URL || '/invoice_backend/api'}/invoices/${id}/excel`;
+                }}
+              />
             </>
           )}
-          <button
+          <Button
+            variant="primary"
+            size="md"
+            isLoading={saving}
+            icon={<Save className="w-4 h-4" />}
+            label={saving ? 'Saving...' : 'Save Invoice'}
             onClick={handleSubmit}
-            disabled={saving}
-            className="flex items-center space-x-2 bg-primary hover:bg-secondary text-white px-6 py-2 rounded-lg font-medium shadow-lg shadow-primary/30 transition-all disabled:opacity-70"
-          >
-            <Save className="w-4 h-4" />
-            <span>{saving ? 'Saving...' : 'Save Invoice'}</span>
-          </button>
+          />
         </div>
       </div>
 
       <div className="space-y-6">
-        
         {/* Header Card */}
-        <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800 p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center">
+        <div className="rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#121216] shadow-card p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
-            <h1 className="text-3xl font-extrabold text-primary tracking-tight">INVOICE</h1>
-            <p className="text-gray-500 dark:text-gray-400 mt-1">Service Bill Details</p>
+            <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-zinc-400 mb-1">
+              Billing Document
+            </div>
+            <h1 className="font-display text-3xl font-extrabold tracking-tight text-zinc-950 dark:text-zinc-50">
+              INVOICE
+            </h1>
+            <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">Service Bill Details</p>
           </div>
-          <div className="mt-4 sm:mt-0 flex flex-col items-end gap-3 w-full sm:w-auto">
-             <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
-                <label className="text-sm font-semibold text-gray-600 dark:text-gray-300">Invoice No:</label>
-                <input type="text" name="invoice_no" value={invoice.invoice_no} disabled className="border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-1.5 bg-gray-50 dark:bg-gray-800 text-gray-500 font-medium w-40 text-right cursor-not-allowed" />
-             </div>
-             <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
-                <label className="text-sm font-semibold text-gray-600 dark:text-gray-300">Date:</label>
-                <DatePicker
-                  selected={invoice.invoice_date && !isNaN(new Date(invoice.invoice_date).getTime()) ? new Date(invoice.invoice_date) : null}
-                  onChange={(date) => {
-                    if (date) {
-                      // Add timezone offset to prevent date shifting backwards due to UTC
-                      const offset = date.getTimezoneOffset() * 60000;
-                      const localDate = new Date(date.getTime() - offset);
-                      const formattedDate = localDate.toISOString().split('T')[0];
-                      handleInvoiceChange({ target: { name: 'invoice_date', value: formattedDate } });
-                    } else {
-                      handleInvoiceChange({ target: { name: 'invoice_date', value: '' } });
-                    }
-                  }}
-                  dateFormat="dd/MM/yyyy"
-                  className="border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-1.5 focus:border-primary focus:ring-1 focus:ring-primary outline-none w-40 text-right"
-                  wrapperClassName="w-full sm:w-auto"
-                />
-             </div>
+          <div className="flex flex-col items-end gap-3 w-full sm:w-auto">
+            <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-end">
+              <span className="text-xs font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                Invoice No:
+              </span>
+              <input
+                type="text"
+                name="invoice_no"
+                value={invoice.invoice_no}
+                disabled
+                className="border border-zinc-200 dark:border-white/10 rounded-lg px-3 py-1.5 bg-zinc-50 dark:bg-white/5 text-zinc-500 dark:text-zinc-400 font-mono text-sm font-medium w-44 text-right cursor-not-allowed"
+              />
+            </div>
+            <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-end">
+              <span className="text-xs font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                Date:
+              </span>
+              <DatePicker
+                selected={
+                  invoice.invoice_date && !isNaN(new Date(invoice.invoice_date).getTime())
+                    ? new Date(invoice.invoice_date)
+                    : null
+                }
+                onChange={(date) => {
+                  if (date) {
+                    const offset = date.getTimezoneOffset() * 60000;
+                    const localDate = new Date(date.getTime() - offset);
+                    const formattedDate = localDate.toISOString().split('T')[0];
+                    handleInvoiceChange({ target: { name: 'invoice_date', value: formattedDate } });
+                  } else {
+                    handleInvoiceChange({ target: { name: 'invoice_date', value: '' } });
+                  }
+                }}
+                dateFormat="dd/MM/yyyy"
+                className="border border-zinc-200 dark:border-white/15 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-50 rounded-lg px-3 py-1.5 text-sm font-mono focus:border-[#3E0F8D] dark:focus:border-[#9564DD] outline-none w-44 text-right"
+                wrapperClassName="w-44"
+              />
+            </div>
           </div>
         </div>
 
         {/* Parties Grid (Vendor & Client) */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Vendor Card */}
-          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800 p-6">
-            <h2 className="text-lg font-bold text-primary mb-4 flex items-center border-b border-gray-100 dark:border-gray-800 pb-2">
+          <div className="rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#121216] shadow-card p-6">
+            <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50 mb-4 border-b border-zinc-200/70 dark:border-white/10 pb-2.5">
               Vendor Details
             </h2>
             <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Vendor Name</label>
-                <input type="text" name="name" value={vendor.name} onChange={handleVendorChange} placeholder="Enter vendor name" className="w-full border-b border-gray-200 dark:border-gray-700 hover:border-primary focus:border-primary focus:outline-none py-1 transition-colors" />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Address</label>
-                <textarea name="address" value={vendor.address} onChange={handleVendorChange} placeholder="Enter vendor address" rows="2" className="w-full resize-none border-b border-gray-200 dark:border-gray-700 hover:border-primary focus:border-primary focus:outline-none py-1 transition-colors"></textarea>
-              </div>
+              <TextInput
+                label="Vendor Name"
+                value={vendor.name || ''}
+                onChange={(val) => handleVendorChange({ target: { name: 'name', value: val } })}
+                placeholder="Enter vendor name"
+                width="100%"
+              />
+              <TextArea
+                label="Address"
+                value={vendor.address || ''}
+                onChange={(val) => handleVendorChange({ target: { name: 'address', value: val } })}
+                placeholder="Enter vendor address"
+                rows={2}
+                width="100%"
+              />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Contact No</label>
-                  <input type="text" placeholder="Contact number" className="w-full border-b border-gray-200 dark:border-gray-700 hover:border-primary focus:border-primary focus:outline-none py-1 transition-colors" />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Email ID</label>
-                  <input type="email" name="email" value={vendor.email} onChange={handleVendorChange} placeholder="vendor@example.com" className="w-full border-b border-gray-200 dark:border-gray-700 hover:border-primary focus:border-primary focus:outline-none py-1 transition-colors" />
-                </div>
+                <TextInput
+                  label="Contact No"
+                  value={vendor.contact_no || ''}
+                  onChange={(val) => handleVendorChange({ target: { name: 'contact_no', value: val } })}
+                  placeholder="Contact number"
+                  width="100%"
+                />
+                <TextInput
+                  type="email"
+                  label="Email ID"
+                  value={vendor.email || ''}
+                  onChange={(val) => handleVendorChange({ target: { name: 'email', value: val } })}
+                  placeholder="vendor@example.com"
+                  width="100%"
+                />
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">PAN No</label>
-                <input type="text" name="pan_no" value={vendor.pan_no} onChange={handleVendorChange} placeholder="ABCDE1234F" className="w-full uppercase border-b border-gray-200 dark:border-gray-700 hover:border-primary focus:border-primary focus:outline-none py-1 transition-colors" />
-              </div>
+              <TextInput
+                label="PAN No"
+                value={vendor.pan_no || ''}
+                onChange={(val) => handleVendorChange({ target: { name: 'pan_no', value: val } })}
+                placeholder="ABCDE1234F"
+                width="100%"
+              />
             </div>
           </div>
 
           {/* Client Card */}
-          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800 p-6">
-            <h2 className="text-lg font-bold text-primary mb-4 flex items-center border-b border-gray-100 dark:border-gray-800 pb-2">
+          <div className="rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#121216] shadow-card p-6">
+            <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50 mb-4 border-b border-zinc-200/70 dark:border-white/10 pb-2.5">
               Bill To (Client)
             </h2>
             <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Client Name</label>
-                <input type="text" name="client_name" value={invoice.client_name} onChange={handleInvoiceChange} placeholder="Enter client name" className="w-full border-b border-gray-200 dark:border-gray-700 hover:border-primary focus:border-primary focus:outline-none py-1 transition-colors" />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Client Address</label>
-                <textarea name="client_address" value={invoice.client_address} onChange={handleInvoiceChange} placeholder="Enter client address" rows="2" className="w-full resize-none border-b border-gray-200 dark:border-gray-700 hover:border-primary focus:border-primary focus:outline-none py-1 transition-colors"></textarea>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Payment Terms</label>
-                <input type="text" name="payment_terms" value={invoice.payment_terms} onChange={handleInvoiceChange} placeholder="e.g. As mutually agreed" className="w-full border-b border-gray-200 dark:border-gray-700 hover:border-primary focus:border-primary focus:outline-none py-1 transition-colors" />
-              </div>
+              <TextInput
+                label="Client Name"
+                value={invoice.client_name || ''}
+                onChange={(val) => handleInvoiceChange({ target: { name: 'client_name', value: val } })}
+                placeholder="Enter client name"
+                width="100%"
+              />
+              <TextArea
+                label="Client Address"
+                value={invoice.client_address || ''}
+                onChange={(val) => handleInvoiceChange({ target: { name: 'client_address', value: val } })}
+                placeholder="Enter client address"
+                rows={2}
+                width="100%"
+              />
+              <TextInput
+                label="Payment Terms"
+                value={invoice.payment_terms || ''}
+                onChange={(val) => handleInvoiceChange({ target: { name: 'payment_terms', value: val } })}
+                placeholder="e.g. As mutually agreed"
+                width="100%"
+              />
             </div>
           </div>
         </div>
 
         {/* Line Items Card */}
-        <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800 overflow-hidden">
-          <div className="p-4 sm:p-6 border-b border-gray-100 dark:border-gray-800 bg-gradient-to-r from-primary to-secondary text-white flex justify-between items-center">
-            <h2 className="text-lg font-bold">Line Items</h2>
-            <button onClick={addItem} className="flex items-center space-x-1 bg-white dark:bg-gray-800/20 hover:bg-white dark:bg-gray-800/30 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors">
-              <Plus className="w-4 h-4" /> <span>Add Item</span>
-            </button>
+        <div className="rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#121216] shadow-card overflow-hidden">
+          <div className="p-4 sm:p-5 border-b border-zinc-200/70 dark:border-white/10 bg-zinc-950 text-white flex justify-between items-center">
+            <div className="flex items-center gap-2.5">
+              <h2 className="font-display text-lg font-semibold text-white">Line Items</h2>
+              <Badge variant="purple" label={`${items.length} ${items.length === 1 ? 'Item' : 'Items'}`} />
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<Plus className="w-4 h-4" />}
+              label="Add Item"
+              onClick={addItem}
+            />
           </div>
-          
-          <div className="p-4 sm:p-6 bg-gray-50 dark:bg-gray-900/50">
-            <div className="space-y-4">
-              {items.map((item, idx) => (
-                <div key={item.id} className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-4 sm:p-5 relative shadow-sm hover:shadow-md transition-shadow group">
-                  <div className="absolute top-4 right-4 flex items-center space-x-2">
-                    <span className="text-xs font-bold text-gray-400 bg-gray-100 px-2 py-1 rounded-md">#{idx + 1}</span>
-                    <button onClick={() => removeItem(item.id)} className="text-red-400 hover:text-red-600 hover:bg-red-50 p-1.5 rounded-lg transition-colors" title="Remove item">
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+
+          <div className="p-4 sm:p-6 bg-zinc-50/60 dark:bg-white/[0.02] space-y-4">
+            {items.map((item, idx) => (
+              <div
+                key={item.id}
+                className="rounded-xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#16161B] p-4 sm:p-5 relative shadow-theme-xs"
+              >
+                <div className="flex items-center justify-between mb-4">
+                  <Badge variant="neutral" label={`Line #${idx + 1}`} />
+                  <IconButton
+                    variant="destructive"
+                    size="sm"
+                    label="Remove item"
+                    tooltip="Remove item"
+                    isDisabled={items.length <= 1}
+                    icon={<Trash2 className="w-4 h-4" />}
+                    onClick={() => removeItem(item.id)}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                  <div className="lg:col-span-5 space-y-3">
+                    <TextInput
+                      label="Project / Site Details"
+                      value={item.project_site_details || ''}
+                      onChange={(val) => handleItemChange(item.id, 'project_site_details', val)}
+                      placeholder="Site Name"
+                      width="100%"
+                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <TextInput
+                        label="Client Project"
+                        value={item.client_project || ''}
+                        onChange={(val) => handleItemChange(item.id, 'client_project', val)}
+                        placeholder="Project"
+                        width="100%"
+                      />
+                      <TextInput
+                        label="Site ID"
+                        value={item.site_id || ''}
+                        onChange={(val) => handleItemChange(item.id, 'site_id', val)}
+                        placeholder="ID"
+                        width="100%"
+                      />
+                    </div>
+                    <TextInput
+                      label="Location"
+                      value={item.location || ''}
+                      onChange={(val) => handleItemChange(item.id, 'location', val)}
+                      placeholder="Location"
+                      width="100%"
+                    />
                   </div>
-                  
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 mt-4 lg:mt-0">
-                    {/* Project Details */}
-                    <div className="lg:col-span-5 space-y-3">
+
+                  <div className="lg:col-span-4">
+                    <TextArea
+                      label="Description"
+                      value={item.description || ''}
+                      onChange={(val) => handleItemChange(item.id, 'description', val)}
+                      placeholder="Enter detailed description..."
+                      rows={6}
+                      width="100%"
+                    />
+                  </div>
+
+                  <div className="lg:col-span-3 flex flex-col justify-between space-y-4">
+                    <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Project / Site Details</label>
-                        <input type="text" value={item.project_site_details || ''} onChange={(e) => handleItemChange(item.id, 'project_site_details', e.target.value)} className="w-full border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2 focus:border-primary focus:ring-1 focus:ring-primary outline-none" placeholder="Site Name" />
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Client Project</label>
-                          <input type="text" value={item.client_project || ''} onChange={(e) => handleItemChange(item.id, 'client_project', e.target.value)} className="w-full border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2 focus:border-primary focus:ring-1 focus:ring-primary outline-none" placeholder="Project" />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Site ID</label>
-                          <input type="text" value={item.site_id || ''} onChange={(e) => handleItemChange(item.id, 'site_id', e.target.value)} className="w-full border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2 focus:border-primary focus:ring-1 focus:ring-primary outline-none" placeholder="ID" />
-                        </div>
+                        <label className="block text-xs font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-1.5">
+                          Qty
+                        </label>
+                        <input
+                          type="number"
+                          value={item.qty}
+                          onChange={(e) => handleItemChange(item.id, 'qty', e.target.value)}
+                          className="w-full border border-zinc-200 dark:border-white/15 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-50 rounded-lg px-3 py-2 text-sm text-right outline-none focus:border-[#3E0F8D] dark:focus:border-[#9564DD]"
+                          min="1"
+                        />
                       </div>
                       <div>
-                        <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Location</label>
-                        <input type="text" value={item.location || ''} onChange={(e) => handleItemChange(item.id, 'location', e.target.value)} className="w-full border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2 focus:border-primary focus:ring-1 focus:ring-primary outline-none" placeholder="Location" />
+                        <label className="block text-xs font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-1.5">
+                          Rate (₹)
+                        </label>
+                        <input
+                          type="number"
+                          value={item.rate}
+                          onChange={(e) => handleItemChange(item.id, 'rate', e.target.value)}
+                          className="w-full border border-zinc-200 dark:border-white/15 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-50 rounded-lg px-3 py-2 text-sm text-right outline-none focus:border-[#3E0F8D] dark:focus:border-[#9564DD]"
+                          step="0.01"
+                        />
                       </div>
                     </div>
-
-                    {/* Description */}
-                    <div className="lg:col-span-4">
-                      <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Description</label>
-                      <textarea value={item.description} onChange={(e) => handleItemChange(item.id, 'description', e.target.value)} className="w-full h-full min-h-[120px] lg:min-h-[160px] resize-none border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2 focus:border-primary focus:ring-1 focus:ring-primary outline-none" placeholder="Enter detailed description..."></textarea>
-                    </div>
-
-                    {/* Pricing */}
-                    <div className="lg:col-span-3 flex flex-col justify-between space-y-4">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Qty</label>
-                          <input type="number" value={item.qty} onChange={(e) => handleItemChange(item.id, 'qty', e.target.value)} className="w-full border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2 focus:border-primary focus:ring-1 focus:ring-primary outline-none text-right" min="1" />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Rate (₹)</label>
-                          <input type="number" value={item.rate} onChange={(e) => handleItemChange(item.id, 'rate', e.target.value)} className="w-full border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2 focus:border-primary focus:ring-1 focus:ring-primary outline-none text-right" step="0.01" />
-                        </div>
-                      </div>
-                      <div className="bg-primary/5 rounded-lg p-3 text-right border border-primary/10 h-full flex flex-col justify-end">
-                        <label className="block text-xs font-semibold text-primary mb-1">Amount</label>
-                        <div className="text-xl font-bold text-primary">₹{parseFloat(item.amount).toLocaleString('en-IN', {minimumFractionDigits: 2})}</div>
+                    <div className="rounded-xl border border-zinc-200/80 dark:border-white/10 bg-zinc-50 dark:bg-white/[0.04] p-3.5 text-right flex flex-col justify-end">
+                      <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-1">
+                        Amount
+                      </span>
+                      <div className="font-display text-xl font-bold text-zinc-950 dark:text-zinc-50">
+                        ₹{parseFloat(item.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                       </div>
                     </div>
                   </div>
                 </div>
-              ))}
-            </div>
-            
-            <div className="mt-6 flex flex-col sm:flex-row justify-end items-end sm:items-center space-y-4 sm:space-y-0 sm:space-x-4 bg-white dark:bg-gray-800 p-4 sm:p-6 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm">
-              <div className="w-full sm:w-auto flex-1 mr-4">
-                <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Amount in Words</label>
-                <div className="font-medium text-gray-700 dark:text-gray-300 bg-gray-50 dark:bg-gray-900 px-3 py-2 rounded-lg border border-gray-100 dark:border-gray-800">{invoice.amount_in_words || 'Zero Rupees Only.'}</div>
+              </div>
+            ))}
+
+            <div className="mt-6 flex flex-col sm:flex-row justify-end items-stretch sm:items-center gap-4 rounded-xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#16161B] p-4 sm:p-6 shadow-theme-xs">
+              <div className="flex-1">
+                <label className="block text-[11px] font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-1.5">
+                  Amount in Words
+                </label>
+                <div className="font-medium text-sm text-zinc-700 dark:text-zinc-300 bg-zinc-50 dark:bg-white/5 px-3.5 py-2.5 rounded-lg border border-zinc-200/70 dark:border-white/10">
+                  {invoice.amount_in_words || 'Zero Rupees Only.'}
+                </div>
               </div>
               <div className="text-right shrink-0">
-                <div className="text-sm font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">Total Amount</div>
-                <div className="text-3xl font-black text-primary">₹{calculateTotal().toLocaleString('en-IN', {minimumFractionDigits: 2})}</div>
+                <div className="text-[11px] font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-1">
+                  Total Amount
+                </div>
+                <div className="font-display text-3xl font-extrabold text-zinc-950 dark:text-zinc-50">
+                  ₹{calculateTotal().toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                </div>
               </div>
             </div>
           </div>
         </div>
 
         {/* Bank & Payment Details */}
-        <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800 p-6">
-          <h2 className="text-lg font-bold text-primary mb-4 border-b border-gray-100 dark:border-gray-800 pb-2">Bank / Payment Details</h2>
+        <div className="rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#121216] shadow-card p-6">
+          <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50 mb-4 border-b border-zinc-200/70 dark:border-white/10 pb-2.5">
+            Bank / Payment Details
+          </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
             <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Account Holder Name</label>
-              <input type="text" name="bank_holder_name" value={vendor.bank_holder_name} onChange={handleVendorChange} className="w-full border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2 focus:border-primary focus:ring-1 focus:ring-primary outline-none" />
+              <TextInput
+                label="Account Holder Name"
+                value={vendor.bank_holder_name || ''}
+                onChange={(val) => handleVendorChange({ target: { name: 'bank_holder_name', value: val } })}
+                width="100%"
+              />
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Bank Name</label>
-              <input type="text" name="bank_name" value={vendor.bank_name} onChange={handleVendorChange} className="w-full border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2 focus:border-primary focus:ring-1 focus:ring-primary outline-none" />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Account No.</label>
-              <input type="text" name="account_no" value={vendor.account_no} onChange={handleVendorChange} className="w-full border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2 focus:border-primary focus:ring-1 focus:ring-primary outline-none" />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">IFSC Code</label>
-              <input type="text" name="ifsc_code" value={vendor.ifsc_code} onChange={handleVendorChange} className="w-full uppercase border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2 focus:border-primary focus:ring-1 focus:ring-primary outline-none" />
-            </div>
+            <TextInput
+              label="Bank Name"
+              value={vendor.bank_name || ''}
+              onChange={(val) => handleVendorChange({ target: { name: 'bank_name', value: val } })}
+              width="100%"
+            />
+            <TextInput
+              label="Account No."
+              value={vendor.account_no || ''}
+              onChange={(val) => handleVendorChange({ target: { name: 'account_no', value: val } })}
+              width="100%"
+            />
+            <TextInput
+              label="IFSC Code"
+              value={vendor.ifsc_code || ''}
+              onChange={(val) => handleVendorChange({ target: { name: 'ifsc_code', value: val } })}
+              width="100%"
+            />
             <div className="sm:col-span-2 md:col-span-3">
-              <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Bank Address</label>
-              <input type="text" name="bank_address" value={vendor.bank_address} onChange={handleVendorChange} className="w-full border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2 focus:border-primary focus:ring-1 focus:ring-primary outline-none" />
+              <TextInput
+                label="Bank Address"
+                value={vendor.bank_address || ''}
+                onChange={(val) => handleVendorChange({ target: { name: 'bank_address', value: val } })}
+                width="100%"
+              />
             </div>
           </div>
         </div>
 
         {/* Terms and Signatures */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Terms */}
-          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800 p-6">
-            <h2 className="text-lg font-bold text-primary mb-4 border-b border-gray-100 dark:border-gray-800 pb-2">Terms & Conditions</h2>
-            <div className="space-y-2">
-              {(Array.isArray(invoice.terms_conditions) ? invoice.terms_conditions : DEFAULT_TERMS).map((term, i) => (
-                <div key={i} className="flex items-start gap-2">
-                  <span className="text-sm font-bold text-primary mt-1.5">{i + 1}.</span>
-                  <input 
-                    type="text" 
-                    value={term}
-                    onChange={(e) => {
-                      const currentTerms = Array.isArray(invoice.terms_conditions) ? [...invoice.terms_conditions] : [...DEFAULT_TERMS];
-                      currentTerms[i] = e.target.value;
-                      setInvoice(prev => ({ ...prev, terms_conditions: currentTerms }));
-                    }}
-                    className="flex-1 border-b border-gray-200 dark:border-gray-700 hover:border-primary focus:border-primary focus:outline-none py-1 text-sm text-gray-700 dark:text-gray-300 transition-colors"
-                  />
-                </div>
-              ))}
+          <div className="rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#121216] shadow-card p-6">
+            <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50 mb-4 border-b border-zinc-200/70 dark:border-white/10 pb-2.5">
+              Terms & Conditions
+            </h2>
+            <div className="space-y-3">
+              {(Array.isArray(invoice.terms_conditions) ? invoice.terms_conditions : DEFAULT_TERMS).map(
+                (term, i) => (
+                  <div key={i} className="flex items-center gap-2.5">
+                    <span className="font-mono text-xs font-bold text-zinc-500 dark:text-zinc-400 w-5">
+                      0{i + 1}
+                    </span>
+                    <TextInput
+                      label={`Term ${i + 1}`}
+                      isLabelHidden
+                      value={term}
+                      onChange={(val) => {
+                        const currentTerms = Array.isArray(invoice.terms_conditions)
+                          ? [...invoice.terms_conditions]
+                          : [...DEFAULT_TERMS];
+                        currentTerms[i] = val;
+                        setInvoice((prev) => ({ ...prev, terms_conditions: currentTerms }));
+                      }}
+                      width="100%"
+                    />
+                  </div>
+                )
+              )}
             </div>
           </div>
-          
-          {/* Signatures */}
-          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800 p-6 flex flex-col justify-between">
-            <h2 className="text-lg font-bold text-primary mb-4 border-b border-gray-100 dark:border-gray-800 pb-2">Signatures</h2>
-            <div className="flex-1 flex flex-col sm:flex-row gap-8 justify-between items-center text-center mt-4">
+
+          <div className="rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#121216] shadow-card p-6 flex flex-col justify-between">
+            <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50 mb-4 border-b border-zinc-200/70 dark:border-white/10 pb-2.5">
+              Signatures
+            </h2>
+            <div className="flex-1 flex flex-col sm:flex-row gap-6 justify-between items-center text-center mt-2">
               <div className="flex flex-col items-center w-full">
-                <span className="text-sm font-semibold text-gray-500 dark:text-gray-400 mb-2">Vendor / Authorized Signatory</span>
-                <div className="h-28 flex items-center justify-center w-full border-2 border-dashed border-gray-300 rounded-xl bg-gray-50 dark:bg-gray-900 mb-3 hover:bg-gray-100 transition-colors">
-                  <SignatureUploader 
-                    signature={invoice.signature_image ?? vendor.signature_image} 
-                    setSignature={(sig) => setInvoice(prev => ({ ...prev, signature_image: sig }))}
+                <span className="text-xs font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-3">
+                  Vendor / Authorized Signatory
+                </span>
+                <div className="h-28 flex items-center justify-center w-full border-2 border-dashed border-zinc-300 dark:border-white/15 rounded-xl bg-zinc-50 dark:bg-white/[0.03] mb-3 px-2">
+                  <SignatureUploader
+                    signature={invoice.signature_image ?? vendor.signature_image}
+                    setSignature={(sig) => setInvoice((prev) => ({ ...prev, signature_image: sig }))}
                     inline={true}
                   />
                 </div>
-                <span className="text-sm font-bold text-gray-800 dark:text-white/90">{vendor.name || 'Vendor Name'}</span>
+                <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                  {vendor.name || 'Vendor Name'}
+                </span>
               </div>
-              <div className="w-px h-full bg-gray-200 hidden sm:block"></div>
+              <div className="w-px h-full bg-zinc-200 dark:bg-white/10 hidden sm:block" />
               <div className="flex flex-col items-center w-full h-full justify-end">
-                <span className="text-sm font-semibold text-gray-500 dark:text-gray-400 mb-12">Customer Acknowledgement</span>
-                <div className="w-full border-b-2 border-gray-300 mt-auto mb-2"></div>
-                <span className="text-sm font-medium text-gray-400">Signature</span>
+                <span className="text-xs font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-12">
+                  Customer Acknowledgement
+                </span>
+                <div className="w-full border-b border-zinc-300 dark:border-white/20 mt-auto mb-2" />
+                <span className="text-xs font-mono text-zinc-400">Signature</span>
               </div>
             </div>
           </div>
         </div>
-
       </div>
     </div>
   );

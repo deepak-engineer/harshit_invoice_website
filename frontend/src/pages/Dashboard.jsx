@@ -1,7 +1,29 @@
 import React, { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Plus, Search, Download, Edit, Trash2, Calendar, MapPin, Building, AlertCircle, FileSpreadsheet, FileText } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Plus,
+  Search,
+  Edit,
+  Trash2,
+  Calendar,
+  MapPin,
+  Building,
+  FileSpreadsheet,
+  FileText,
+} from 'lucide-react';
 import toast from 'react-hot-toast';
+import { Button } from '@astryxdesign/core/Button';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { TextArea } from '@astryxdesign/core/TextArea';
+import { Selector } from '@astryxdesign/core/Selector';
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
+import {
+  PageHeader,
+  AppModal,
+  LoadingView,
+  EmptyView,
+} from '../components/ui/AstryxUI';
 import api from '../utils/api';
 
 const Dashboard = () => {
@@ -44,7 +66,7 @@ const Dashboard = () => {
   const handleStatusChange = async (id, newStatus) => {
     try {
       await api.put(`/invoices/${id}/status`, { status: newStatus });
-      setInvoices(invoices.map(inv => inv.id === id ? { ...inv, status: newStatus } : inv));
+      setInvoices(invoices.map((inv) => (inv.id === id ? { ...inv, status: newStatus } : inv)));
       toast.success('Status updated');
     } catch (err) {
       console.error(err);
@@ -56,42 +78,40 @@ const Dashboard = () => {
     window.location.href = `${import.meta.env.VITE_API_URL || '/invoice_backend/api'}/invoices/${id}/${format}`;
   };
 
-  const filteredInvoices = invoices.filter(inv => {
+  const filteredInvoices = invoices.filter((inv) => {
     const term = search.toLowerCase();
-    const matchesSearch = (
+    const matchesSearch =
       (inv.invoice_no && inv.invoice_no.toLowerCase().includes(term)) ||
       (inv.client_name && inv.client_name.toLowerCase().includes(term)) ||
-      (inv.site_id && inv.site_id.toLowerCase().includes(term))
-    );
-    
-    // Normalize status from backend to match our filters
-    // Drafts will be considered 'PENDING' in the filter if they exist
+      (inv.site_id && inv.site_id.toLowerCase().includes(term));
+
     const invStatus = inv.status ? inv.status.toUpperCase() : 'PENDING';
-    const matchesFilter = filter === 'ALL' || 
-                         (filter === 'PENDING' && (invStatus === 'PENDING' || invStatus === 'DRAFT')) || 
-                         invStatus === filter;
+    const matchesFilter =
+      filter === 'ALL' ||
+      (filter === 'PENDING' && (invStatus === 'PENDING' || invStatus === 'DRAFT')) ||
+      invStatus === filter;
 
     return matchesSearch && matchesFilter;
   });
 
   const handleExcelPaste = () => {
     if (!pasteData.trim()) {
-      toast.error("Please paste some data first");
+      toast.error('Please paste some data first');
       return;
     }
-    
+
     const rows = pasteData.trim().split('\n');
     if (rows.length === 0) return;
-    
+
     const cols = rows[0].split('\t');
-    
+
     const clientName = cols[0]?.trim() || '';
     const clientAddress = cols[1]?.trim() || '';
     const projectDetails = cols[2]?.trim() || '';
     const clientProject = cols[3]?.trim() || '';
     const siteId = cols[4]?.trim() || '';
     const location = cols[5]?.trim() || '';
-    
+
     const invoiceDraft = {
       invoice_no: '',
       invoice_date: new Date().toISOString().split('T')[0],
@@ -106,237 +126,272 @@ const Dashboard = () => {
       status: 'PENDING',
       signature_image: null,
       terms_conditions: [
-        "This bill is raised for the services/charges mentioned above.",
-        "Payment shall be made to the bank account details mentioned in this invoice.",
-        "Any applicable taxes, statutory deductions, or withholding shall be dealt with as mutually agreed between the parties.",
-        "Any discrepancy in this bill should be communicated to the vendor within 7 days of receipt.",
-        "This invoice is subject to mutual confirmation of the services/charges and supporting site records, where applicable."
-      ]
+        'This bill is raised for the services/charges mentioned above.',
+        'Payment shall be made to the bank account details mentioned in this invoice.',
+        'Any applicable taxes, statutory deductions, or withholding shall be dealt with as mutually agreed between the parties.',
+        'Any discrepancy in this bill should be communicated to the vendor within 7 days of receipt.',
+        'This invoice is subject to mutual confirmation of the services/charges and supporting site records, where applicable.',
+      ],
     };
-    
+
     const itemsDraft = rows.map((row) => {
-        const c = row.split('\t');
-        const desc = c[6]?.trim() || '';
-        const qty = parseFloat(c[7]) || 1;
-        const rate = parseFloat(c[8]) || 0;
-        return {
-            id: Math.random(),
-            description: desc,
-            qty: qty,
-            rate: rate,
-            amount: qty * rate,
-            project_site_details: c[2]?.trim() || projectDetails,
-            client_project: c[3]?.trim() || clientProject,
-            site_id: c[4]?.trim() || siteId,
-            location: c[5]?.trim() || location
-        };
+      const c = row.split('\t');
+      const desc = c[6]?.trim() || '';
+      const qty = parseFloat(c[7]) || 1;
+      const rate = parseFloat(c[8]) || 0;
+      return {
+        id: Math.random(),
+        description: desc,
+        qty: qty,
+        rate: rate,
+        amount: qty * rate,
+        project_site_details: c[2]?.trim() || projectDetails,
+        client_project: c[3]?.trim() || clientProject,
+        site_id: c[4]?.trim() || siteId,
+        location: c[5]?.trim() || location,
+      };
     });
-    
-    if (itemsDraft.length === 0 || (itemsDraft.length === 1 && !itemsDraft[0].description && itemsDraft[0].rate === 0)) {
-        itemsDraft[0] = { id: 1, description: '', qty: 1, rate: 0, amount: 0, project_site_details: '', client_project: '', site_id: '', location: '' };
+
+    if (
+      itemsDraft.length === 0 ||
+      (itemsDraft.length === 1 && !itemsDraft[0].description && itemsDraft[0].rate === 0)
+    ) {
+      itemsDraft[0] = {
+        id: 1,
+        description: '',
+        qty: 1,
+        rate: 0,
+        amount: 0,
+        project_site_details: '',
+        client_project: '',
+        site_id: '',
+        location: '',
+      };
     }
-    
+
     localStorage.setItem('draft_invoice', JSON.stringify(invoiceDraft));
     localStorage.setItem('draft_items', JSON.stringify(itemsDraft));
-    
-    toast.success("Data copied! Creating invoice...");
+
+    toast.success('Data copied! Creating invoice...');
     setExcelModalOpen(false);
     navigate('/admin/invoice/new');
   };
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-800 dark:text-white/90">Invoice Dashboard</h1>
-          <p className="text-gray-500 dark:text-gray-400 text-sm mt-1">Manage and track your service bills</p>
-        </div>
-        <div className="flex flex-col md:flex-row gap-3 w-full md:w-auto">
-          <button
-            onClick={() => {
-              setPasteData('');
-              setExcelModalOpen(true);
-            }}
-            className="w-full md:w-auto inline-flex items-center justify-center space-x-2 bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl font-medium shadow-lg shadow-emerald-600/30 transition-all"
-          >
-            <FileSpreadsheet className="w-5 h-5" />
-            <span>Paste Excel</span>
-          </button>
-          <Link
-            to="/admin/invoice/new"
-            className="w-full md:w-auto inline-flex items-center justify-center space-x-2 bg-primary hover:bg-primary/90 text-white px-5 py-2.5 rounded-xl font-medium shadow-lg shadow-primary/30 transition-all"
-          >
-            <Plus className="w-5 h-5" />
-            <span>Create Invoice</span>
-          </Link>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="08 // Billing"
+        title="Invoice Dashboard"
+        subtitle="Manage, filter, export, and track your service bills"
+        icon={FileText}
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              size="md"
+              icon={<FileSpreadsheet className="w-4 h-4" />}
+              label="Paste Excel"
+              onClick={() => {
+                setPasteData('');
+                setExcelModalOpen(true);
+              }}
+            />
+            <Button
+              variant="primary"
+              size="md"
+              href="/admin/invoice/new"
+              icon={<Plus className="w-4 h-4" />}
+              label="Create Invoice"
+            />
+          </>
+        }
+      />
 
-      <div className="bg-white dark:bg-white/3 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800 overflow-hidden">
-        <div className="p-4 border-b border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="grid grid-cols-2 sm:flex sm:flex-row gap-2 p-1 bg-gray-100 dark:bg-gray-800 rounded-lg w-full sm:w-auto sm:self-start">
-            {['ALL', 'PENDING', 'ONGOING', 'COMPLETED'].map((tab) => (
-              <button
-                key={tab}
-                onClick={() => setFilter(tab)}
-                className={`px-4 py-2 rounded-md text-sm font-medium transition-all text-center w-full ${
-                  filter === tab 
-                    ? 'bg-white dark:bg-gray-900 text-primary shadow-sm' 
-                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
-                }`}
-              >
-                {tab.charAt(0) + tab.slice(1).toLowerCase()}
-              </button>
-            ))}
+      <div className="rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#121216] shadow-card overflow-hidden">
+        <div className="p-4 border-b border-zinc-200/70 dark:border-white/10 bg-zinc-50/70 dark:bg-white/[0.02] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="overflow-x-auto no-scrollbar">
+            <SegmentedControl
+              value={filter}
+              onChange={setFilter}
+              label="Filter invoices by status"
+              size="md"
+            >
+              <SegmentedControlItem value="ALL" label="All" />
+              <SegmentedControlItem value="PENDING" label="Pending" />
+              <SegmentedControlItem value="ONGOING" label="Ongoing" />
+              <SegmentedControlItem value="COMPLETED" label="Completed" />
+            </SegmentedControl>
           </div>
 
-          <div className="relative w-full sm:max-w-md sm:w-auto">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 dark:text-gray-500" />
-            <input
-              type="text"
-              placeholder="Search by Invoice No, Client, or Site ID..."
+          <div className="w-full lg:w-80">
+            <TextInput
+              type="search"
+              label="Search invoices"
+              isLabelHidden
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full sm:w-80 pl-10 pr-4 py-2 border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-white/90 rounded-xl focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-shadow"
+              onChange={setSearch}
+              placeholder="Search Invoice No, Client, or Site ID..."
+              startIcon={<Search className="w-4 h-4" />}
+              hasClear
+              size="md"
+              width="100%"
             />
           </div>
         </div>
 
-        <div className="w-full">
+        <div className="w-full overflow-x-auto">
           {loading ? (
-            <div className="p-12 text-center text-gray-400 dark:text-gray-500">Loading invoices...</div>
+            <LoadingView label="Loading invoices..." />
           ) : filteredInvoices.length === 0 ? (
-            <div className="p-12 text-center text-gray-500 dark:text-gray-400 flex flex-col items-center">
-              <AlertCircle className="w-12 h-12 text-gray-300 dark:text-gray-600 mb-3" />
-              <p className="font-medium">No invoices found</p>
-              <p className="text-sm mt-1">Try adjusting your search or create a new invoice.</p>
+            <div className="p-6">
+              <EmptyView
+                icon={<FileText className="w-8 h-8" />}
+                title="No invoices found"
+                description="Try adjusting your search query or create a new invoice."
+                actionLabel="Create Invoice"
+                onAction={() => navigate('/admin/invoice/new')}
+              />
             </div>
           ) : (
-            <>
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-gray-50 dark:bg-gray-800/50 text-gray-500 dark:text-gray-400 text-[10px] md:text-sm border-b border-gray-100 dark:border-gray-800">
-                    <th className="px-2 py-2 md:px-6 md:py-4 font-semibold">Invoice Details</th>
-                    <th className="px-2 py-2 md:px-6 md:py-4 font-semibold hidden sm:table-cell">Client & Site</th>
-                    <th className="px-2 py-2 md:px-6 md:py-4 font-semibold text-right">Amount</th>
-                    <th className="px-2 py-2 md:px-6 md:py-4 font-semibold text-center">Status</th>
-                    <th className="px-2 py-2 md:px-6 md:py-4 font-semibold text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-                  {filteredInvoices.map((inv) => (
-                    <tr key={inv.id} className="hover:bg-gray-50/50 dark:hover:bg-gray-800/50 transition-colors group">
-                      <td className="px-2 py-2 md:px-6 md:py-4">
-                        <div className="font-medium text-xs md:text-sm text-gray-800 dark:text-white/90 truncate max-w-[120px] md:max-w-[200px]" title={inv.invoice_no}>
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-zinc-200/70 dark:border-white/10 bg-zinc-50/60 dark:bg-white/[0.02] font-mono text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                  <th className="px-3 py-3 md:px-6 font-medium">Invoice Details</th>
+                  <th className="px-3 py-3 md:px-6 font-medium hidden sm:table-cell">Client & Site</th>
+                  <th className="px-3 py-3 md:px-6 font-medium text-right">Amount</th>
+                  <th className="px-3 py-3 md:px-6 font-medium text-center">Status</th>
+                  <th className="px-3 py-3 md:px-6 font-medium text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-200/60 dark:divide-white/8">
+                {filteredInvoices.map((inv) => {
+                  const statusValue = (inv.status || 'PENDING').toUpperCase();
+                  const statusOptions = [
+                    { value: 'PENDING', label: 'Pending' },
+                    { value: 'ONGOING', label: 'Ongoing' },
+                    { value: 'COMPLETED', label: 'Completed' },
+                    ...(statusValue === 'DRAFT' ? [{ value: 'DRAFT', label: 'Draft' }] : []),
+                  ];
+                  return (
+                    <tr
+                      key={inv.id}
+                      className="hover:bg-zinc-50/80 dark:hover:bg-white/[0.03] transition-colors"
+                    >
+                      <td className="px-3 py-3.5 md:px-6">
+                        <div
+                          className="font-semibold text-xs md:text-sm text-zinc-950 dark:text-zinc-50 truncate max-w-[140px] md:max-w-[220px]"
+                          title={inv.invoice_no}
+                        >
                           {inv.invoice_no}
                         </div>
-                        <div className="text-[10px] md:text-sm text-gray-500 dark:text-gray-400 flex items-center mt-1">
-                          <Calendar className="w-3 h-3 md:w-3.5 md:h-3.5 mr-1 md:mr-1.5" />
+                        <div className="text-[11px] md:text-xs font-mono text-zinc-500 dark:text-zinc-400 flex items-center mt-1">
+                          <Calendar className="w-3 h-3 mr-1.5" />
                           {new Date(inv.invoice_date).toLocaleDateString('en-GB')}
                         </div>
                       </td>
-                      <td className="px-2 py-2 md:px-6 md:py-4 hidden sm:table-cell">
-                        <div className="font-medium text-xs md:text-sm text-gray-700 dark:text-gray-300 flex items-center truncate max-w-[120px] md:max-w-none">
-                          <Building className="w-3 h-3 md:w-4 md:h-4 mr-1 md:mr-2 text-gray-400 dark:text-gray-500 shrink-0" />
+                      <td className="px-3 py-3.5 md:px-6 hidden sm:table-cell">
+                        <div className="font-medium text-xs md:text-sm text-zinc-800 dark:text-zinc-200 flex items-center truncate">
+                          <Building className="w-3.5 h-3.5 mr-2 text-zinc-400 shrink-0" />
                           <span className="truncate">{inv.client_name || 'N/A'}</span>
                         </div>
-                        <div className="text-[10px] md:text-sm text-gray-500 dark:text-gray-400 flex items-center mt-1">
-                          <MapPin className="w-3 h-3 md:w-3.5 md:h-3.5 mr-1 md:mr-1.5" />
+                        <div className="text-xs font-mono text-zinc-500 dark:text-zinc-400 flex items-center mt-1">
+                          <MapPin className="w-3 h-3 mr-1.5" />
                           <span className="truncate">Site ID: {inv.site_id || 'N/A'}</span>
                         </div>
                       </td>
-                      <td className="px-2 py-2 md:px-6 md:py-4 text-right font-semibold text-xs md:text-sm text-gray-800 dark:text-white/90">
+                      <td className="px-3 py-3.5 md:px-6 text-right font-mono font-semibold text-xs md:text-sm text-zinc-950 dark:text-zinc-50">
                         ₹{parseFloat(inv.total_amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                       </td>
-                      <td className="px-2 py-2 md:px-6 md:py-4 text-center">
-                        <select
-                          value={inv.status.toUpperCase()}
-                          onChange={(e) => handleStatusChange(inv.id, e.target.value)}
-                          className={`inline-flex px-3 py-1.5 rounded-full text-xs font-semibold cursor-pointer outline-none border focus:ring-2 focus:ring-offset-1 transition-colors ${
-                            inv.status.toUpperCase() === 'PENDING' ? 'bg-accent/20 text-yellow-700 dark:text-yellow-500 border-accent/40 focus:ring-accent/50' :
-                            inv.status.toUpperCase() === 'ONGOING' ? 'bg-secondary/10 text-secondary border-secondary/30 focus:ring-secondary/50' :
-                            inv.status.toUpperCase() === 'COMPLETED' ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800 focus:ring-emerald-500/30' :
-                            'bg-gray-50 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border-gray-200 dark:border-gray-700 focus:ring-gray-500/30'
-                          }`}
-                        >
-                          <option value="PENDING" className="bg-white dark:bg-gray-800 text-gray-800 dark:text-white">Pending</option>
-                          <option value="ONGOING" className="bg-white dark:bg-gray-800 text-gray-800 dark:text-white">Ongoing</option>
-                          <option value="COMPLETED" className="bg-white dark:bg-gray-800 text-gray-800 dark:text-white">Completed</option>
-                          {inv.status === 'draft' && <option value="DRAFT" className="bg-white dark:bg-gray-800 text-gray-800 dark:text-white">Draft</option>}
-                        </select>
+                      <td className="px-3 py-3.5 md:px-6 text-center">
+                        <div className="inline-block min-w-[130px] text-left">
+                          <Selector
+                            label={`Status for ${inv.invoice_no}`}
+                            isLabelHidden
+                            size="sm"
+                            variant="secondary"
+                            value={statusValue}
+                            options={statusOptions}
+                            onChange={(val) => handleStatusChange(inv.id, val)}
+                          />
+                        </div>
                       </td>
-                      <td className="px-2 py-2 md:px-6 md:py-4 text-right">
-                        <div className="flex items-center justify-end space-x-1 md:space-x-2">
-                          <button
+                      <td className="px-3 py-3.5 md:px-6 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            icon={<FileText className="w-3.5 h-3.5" />}
+                            label="PDF"
                             onClick={() => handleDownload(inv.id, 'pdf')}
-                            className="flex items-center space-x-1 px-2 py-1.5 bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-500/20 border border-red-100 dark:border-red-500/20 rounded-md transition-colors"
-                            title="Download PDF"
-                          >
-                            <FileText className="w-3 h-3 md:w-4 md:h-4" />
-                            <span className="text-[10px] md:text-xs font-semibold hidden lg:inline">PDF</span>
-                          </button>
-                          <button
+                            tooltip="Download PDF"
+                          />
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            icon={<FileSpreadsheet className="w-3.5 h-3.5" />}
+                            label="Excel"
                             onClick={() => handleDownload(inv.id, 'excel')}
-                            className="flex items-center space-x-1 px-1.5 py-1 md:px-2 md:py-1.5 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 border border-emerald-100 dark:border-emerald-500/20 rounded-md transition-colors"
-                            title="Download Excel"
-                          >
-                            <FileSpreadsheet className="w-3 h-3 md:w-4 md:h-4" />
-                            <span className="text-[10px] md:text-xs font-semibold hidden lg:inline">Excel</span>
-                          </button>
-                          <button
+                            tooltip="Download Excel"
+                          />
+                          <IconButton
+                            variant="ghost"
+                            size="sm"
+                            label="Edit invoice"
+                            icon={<Edit className="w-4 h-4" />}
                             onClick={() => navigate(`/admin/invoice/${inv.id}/edit`)}
-                            className="p-2 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 rounded-lg transition-colors"
-                            title="Edit"
-                          >
-                            <Edit className="w-4 h-4" />
-                          </button>
-                          <button
+                            tooltip="Edit"
+                          />
+                          <IconButton
+                            variant="destructive"
+                            size="sm"
+                            label="Delete invoice"
+                            icon={<Trash2 className="w-4 h-4" />}
                             onClick={() => handleDelete(inv.id)}
-                            className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg transition-colors"
-                            title="Delete"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                            tooltip="Delete"
+                          />
                         </div>
                       </td>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </>
+                  );
+                })}
+              </tbody>
+            </table>
           )}
         </div>
       </div>
 
-      {/* Excel Paste Modal */}
-      {excelModalOpen && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-gray-800 rounded-2xl w-full max-w-2xl p-6 shadow-xl flex flex-col max-h-[90vh]">
-            <h2 className="text-xl font-bold text-gray-800 dark:text-white/90 mb-2 flex items-center">
-              <FileSpreadsheet className="w-5 h-5 mr-2 text-emerald-600 dark:text-emerald-500" />
-              Paste from Excel
-            </h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
-              Copy a row from Excel and paste it here. It will automatically pre-fill the New Invoice form.<br/>
-              <strong className="text-gray-700 dark:text-gray-300">Expected Order:</strong> Client Name | Address | Site Details | Client Project | Site ID | Location | Item Description | Qty | Rate
-            </p>
-            
-            <textarea 
-              value={pasteData}
-              onChange={e => setPasteData(e.target.value)}
-              placeholder="e.g. HDFC Bank \t Mumbai \t ATM Maintenance \t ... "
-              className="w-full flex-1 p-3 border border-gray-200 dark:border-gray-700 bg-transparent dark:text-white/90 rounded-lg focus:ring-2 focus:ring-primary outline-none whitespace-pre font-mono text-sm min-h-[200px] resize-none"
-            ></textarea>
-            
-            <div className="flex justify-end space-x-3 mt-4 shrink-0">
-              <button onClick={() => setExcelModalOpen(false)} className="px-4 py-2 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors">Cancel</button>
-              <button onClick={handleExcelPaste} className="px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors shadow-sm">
-                Fill Invoice
-              </button>
-            </div>
+      {/* Excel Paste Dialog */}
+      <AppModal
+        isOpen={excelModalOpen}
+        onClose={() => setExcelModalOpen(false)}
+        title="Paste from Excel"
+        subtitle="Client Name | Address | Site Details | Client Project | Site ID | Location | Item Description | Qty | Rate"
+        width={640}
+        footer={
+          <div className="flex justify-end gap-2.5 w-full">
+            <Button
+              variant="secondary"
+              label="Cancel"
+              onClick={() => setExcelModalOpen(false)}
+            />
+            <Button
+              variant="primary"
+              icon={<FileSpreadsheet className="w-4 h-4" />}
+              label="Fill Invoice"
+              onClick={handleExcelPaste}
+            />
           </div>
-        </div>
-      )}
+        }
+      >
+        <TextArea
+          label="Tab-separated Excel Rows"
+          value={pasteData}
+          onChange={setPasteData}
+          rows={9}
+          width="100%"
+          placeholder="e.g. HDFC Bank	Mumbai	ATM Maintenance	..."
+        />
+      </AppModal>
     </div>
   );
 };

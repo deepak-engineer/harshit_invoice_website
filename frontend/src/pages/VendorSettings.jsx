@@ -1,9 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Save, User, MapPin, Mail, CreditCard, Building, Lock } from 'lucide-react';
+import { Save, CreditCard, Building, Lock, Settings } from 'lucide-react';
 import toast from 'react-hot-toast';
-import api from '../utils/api';
+import { Button } from '@astryxdesign/core/Button';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { TextArea } from '@astryxdesign/core/TextArea';
+import { Heading } from '@astryxdesign/core/Heading';
+import { Banner } from '@astryxdesign/core/Banner';
+import { PageHeader, LoadingView } from '../components/ui/AstryxUI';
 import SignatureUploader from '../components/SignatureUploader';
+import api from '../utils/api';
 
 const VendorSettings = () => {
   const [vendor, setVendor] = useState({
@@ -16,7 +21,7 @@ const VendorSettings = () => {
     account_no: '',
     ifsc_code: '',
     bank_address: '',
-    signature_image: ''
+    signature_image: '',
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -27,18 +32,18 @@ const VendorSettings = () => {
   const handleAdminSubmit = async (e) => {
     e.preventDefault();
     if (!adminCreds.username && !adminCreds.password) {
-        toast.error('Please enter a new username or password');
-        return;
+      toast.error('Please enter a new username or password');
+      return;
     }
     setSavingCreds(true);
     try {
-        const res = await api.post('/admin/update-credentials', adminCreds);
-        toast.success(res.data.message || 'Credentials updated successfully');
-        setAdminCreds({ username: '', password: '' });
+      const res = await api.post('/admin/update-credentials', adminCreds);
+      toast.success(res.data.message || 'Credentials updated successfully');
+      setAdminCreds({ username: '', password: '' });
     } catch (err) {
-        toast.error(err.response?.data?.error || 'Failed to update credentials');
+      toast.error(err.response?.data?.error || 'Failed to update credentials');
     } finally {
-        setSavingCreds(false);
+      setSavingCreds(false);
     }
   };
 
@@ -59,9 +64,8 @@ const VendorSettings = () => {
     }
   };
 
-  const handleChange = (e) => {
-    const { name, value } = e.target;
-    setVendor(prev => ({ ...prev, [name]: value }));
+  const setField = (key) => (val) => {
+    setVendor((prev) => ({ ...prev, [key]: val }));
   };
 
   const handleSubmit = async (e) => {
@@ -79,127 +83,177 @@ const VendorSettings = () => {
   };
 
   if (!isSuperAdmin) {
-      return (
-          <div className="p-8 text-center mt-20">
-              <h2 className="text-2xl font-bold text-error-600 dark:text-error-500 mb-2">Access Denied</h2>
-              <p className="text-gray-500 dark:text-gray-400">Only Super Admins can access the Settings page.</p>
-          </div>
-      );
+    return (
+      <div className="max-w-xl mx-auto mt-16">
+        <Banner
+          status="error"
+          title="Access Denied"
+          description="Only Super Admins can access the Settings page."
+          collapsible={false}
+        />
+      </div>
+    );
   }
 
-  if (loading) return <div className="p-8 text-center text-gray-500 dark:text-gray-400">Loading...</div>;
+  if (loading) return <LoadingView label="Loading vendor settings..." />;
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 pb-20">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-800 dark:text-white/90">Vendor Settings</h1>
-        <p className="text-gray-500 dark:text-gray-400 text-sm mt-1">Default details that will appear on your invoices</p>
-      </div>
+      <PageHeader
+        eyebrow="10 // Configuration"
+        title="Vendor Settings"
+        subtitle="Default company, banking, and signatory details for your invoices"
+        icon={Settings}
+      />
 
       {/* Admin Login Credentials */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-theme-xs border border-gray-100 dark:border-gray-800 p-6">
-        <h2 className="text-lg font-bold text-brand-500 mb-4 flex items-center border-b border-gray-100 dark:border-gray-800 pb-2">
-          <Lock className="w-5 h-5 mr-2" />
-          Admin Login Credentials
-        </h2>
-        <form onSubmit={handleAdminSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">New Username</label>
-            <input type="text" value={adminCreds.username} onChange={(e) => setAdminCreds({...adminCreds, username: e.target.value})} placeholder="Leave blank to keep current" className="w-full px-4 py-2 border border-gray-200 dark:border-gray-800 rounded-lg focus:ring-2 focus:ring-brand-500 outline-none" />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">New Password</label>
-            <input type="password" value={adminCreds.password} onChange={(e) => setAdminCreds({...adminCreds, password: e.target.value})} placeholder="Leave blank to keep current" className="w-full px-4 py-2 border border-gray-200 dark:border-gray-800 rounded-lg focus:ring-2 focus:ring-brand-500 outline-none" />
-          </div>
-          <div className="md:col-span-2 flex justify-end">
-            <button type="submit" disabled={savingCreds} className="flex items-center space-x-2 bg-slate-800 hover:bg-slate-700 text-white px-5 py-2 rounded-xl font-medium transition-all disabled:opacity-70">
-              <Save className="w-4 h-4" />
-              <span>{savingCreds ? 'Updating...' : 'Update Login Details'}</span>
-            </button>
+      <div className="rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#121216] p-6 shadow-card">
+        <div className="flex items-center gap-2.5 border-b border-zinc-200/70 dark:border-white/10 pb-3 mb-5">
+          <Lock className="w-4 h-4 text-[#3E0F8D] dark:text-[#9564DD]" />
+          <Heading level={2} className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50">
+            Admin Login Credentials
+          </Heading>
+        </div>
+        <form onSubmit={handleAdminSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <TextInput
+            label="New Username"
+            value={adminCreds.username}
+            onChange={(val) => setAdminCreds({ ...adminCreds, username: val })}
+            placeholder="Leave blank to keep current"
+            width="100%"
+            size="md"
+          />
+          <TextInput
+            type="password"
+            label="New Password"
+            value={adminCreds.password}
+            onChange={(val) => setAdminCreds({ ...adminCreds, password: val })}
+            placeholder="Leave blank to keep current"
+            width="100%"
+            size="md"
+          />
+          <div className="md:col-span-2 flex justify-end pt-1">
+            <Button
+              type="submit"
+              variant="secondary"
+              isLoading={savingCreds}
+              icon={<Save className="w-4 h-4" />}
+              label={savingCreds ? 'Updating...' : 'Update Login Details'}
+            />
           </div>
         </form>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* Company Details */}
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-theme-xs border border-gray-100 dark:border-gray-800 p-6">
-          <h2 className="text-lg font-bold text-brand-500 mb-4 flex items-center border-b border-gray-100 dark:border-gray-800 pb-2">
-            <Building className="w-5 h-5 mr-2" />
-            Company Details
-          </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Company / Vendor Name</label>
-              <input type="text" name="name" value={vendor.name} onChange={handleChange} className="w-full px-4 py-2 border border-gray-200 dark:border-gray-800 rounded-lg focus:ring-2 focus:ring-brand-500 outline-none" required />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Email</label>
-              <input type="email" name="email" value={vendor.email} onChange={handleChange} className="w-full px-4 py-2 border border-gray-200 dark:border-gray-800 rounded-lg focus:ring-2 focus:ring-brand-500 outline-none" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">PAN No.</label>
-              <input type="text" name="pan_no" value={vendor.pan_no} onChange={handleChange} className="w-full px-4 py-2 border border-gray-200 dark:border-gray-800 rounded-lg focus:ring-2 focus:ring-brand-500 outline-none" />
-            </div>
+        <div className="rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#121216] p-6 shadow-card">
+          <div className="flex items-center gap-2.5 border-b border-zinc-200/70 dark:border-white/10 pb-3 mb-5">
+            <Building className="w-4 h-4 text-[#3E0F8D] dark:text-[#9564DD]" />
+            <Heading level={2} className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50">
+              Company Details
+            </Heading>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <TextInput
+              label="Company / Vendor Name"
+              value={vendor.name || ''}
+              onChange={setField('name')}
+              isRequired
+              width="100%"
+            />
+            <TextInput
+              type="email"
+              label="Email"
+              value={vendor.email || ''}
+              onChange={setField('email')}
+              width="100%"
+            />
+            <TextInput
+              label="PAN No."
+              value={vendor.pan_no || ''}
+              onChange={setField('pan_no')}
+              width="100%"
+            />
             <div className="md:col-span-2">
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Address</label>
-              <textarea name="address" value={vendor.address} onChange={handleChange} rows="3" className="w-full px-4 py-2 border border-gray-200 dark:border-gray-800 rounded-lg focus:ring-2 focus:ring-brand-500 outline-none"></textarea>
+              <TextArea
+                label="Address"
+                value={vendor.address || ''}
+                onChange={setField('address')}
+                rows={3}
+                width="100%"
+              />
             </div>
           </div>
         </div>
 
         {/* Bank Details */}
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-theme-xs border border-gray-100 dark:border-gray-800 p-6">
-          <h2 className="text-lg font-bold text-brand-500 mb-4 flex items-center border-b border-gray-100 dark:border-gray-800 pb-2">
-            <CreditCard className="w-5 h-5 mr-2" />
-            Bank & Payment Details
-          </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Account Holder Name</label>
-              <input type="text" name="bank_holder_name" value={vendor.bank_holder_name} onChange={handleChange} className="w-full px-4 py-2 border border-gray-200 dark:border-gray-800 rounded-lg focus:ring-2 focus:ring-brand-500 outline-none" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Bank Name</label>
-              <input type="text" name="bank_name" value={vendor.bank_name} onChange={handleChange} className="w-full px-4 py-2 border border-gray-200 dark:border-gray-800 rounded-lg focus:ring-2 focus:ring-brand-500 outline-none" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Account No.</label>
-              <input type="text" name="account_no" value={vendor.account_no} onChange={handleChange} className="w-full px-4 py-2 border border-gray-200 dark:border-gray-800 rounded-lg focus:ring-2 focus:ring-brand-500 outline-none" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">IFSC Code</label>
-              <input type="text" name="ifsc_code" value={vendor.ifsc_code} onChange={handleChange} className="w-full px-4 py-2 border border-gray-200 dark:border-gray-800 rounded-lg focus:ring-2 focus:ring-brand-500 outline-none" />
-            </div>
+        <div className="rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#121216] p-6 shadow-card">
+          <div className="flex items-center gap-2.5 border-b border-zinc-200/70 dark:border-white/10 pb-3 mb-5">
+            <CreditCard className="w-4 h-4 text-[#3E0F8D] dark:text-[#9564DD]" />
+            <Heading level={2} className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50">
+              Bank & Payment Details
+            </Heading>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <TextInput
+              label="Account Holder Name"
+              value={vendor.bank_holder_name || ''}
+              onChange={setField('bank_holder_name')}
+              width="100%"
+            />
+            <TextInput
+              label="Bank Name"
+              value={vendor.bank_name || ''}
+              onChange={setField('bank_name')}
+              width="100%"
+            />
+            <TextInput
+              label="Account No."
+              value={vendor.account_no || ''}
+              onChange={setField('account_no')}
+              width="100%"
+            />
+            <TextInput
+              label="IFSC Code"
+              value={vendor.ifsc_code || ''}
+              onChange={setField('ifsc_code')}
+              width="100%"
+            />
             <div className="md:col-span-2">
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Bank Address</label>
-              <textarea name="bank_address" value={vendor.bank_address} onChange={handleChange} rows="2" className="w-full px-4 py-2 border border-gray-200 dark:border-gray-800 rounded-lg focus:ring-2 focus:ring-brand-500 outline-none"></textarea>
+              <TextArea
+                label="Bank Address"
+                value={vendor.bank_address || ''}
+                onChange={setField('bank_address')}
+                rows={2}
+                width="100%"
+              />
             </div>
           </div>
         </div>
 
         {/* Signature Details */}
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-theme-xs border border-gray-100 dark:border-gray-800 p-6">
-          <h2 className="text-lg font-bold text-brand-500 mb-4 flex items-center border-b border-gray-100 dark:border-gray-800 pb-2">
-            Authorized Signatory
-          </h2>
-          <div>
-            <SignatureUploader 
-              signature={vendor.signature_image} 
-              setSignature={(sig) => setVendor(prev => ({ ...prev, signature_image: sig }))}
-              label="Default Vendor Signature"
-            />
+        <div className="rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#121216] p-6 shadow-card">
+          <div className="border-b border-zinc-200/70 dark:border-white/10 pb-3 mb-5">
+            <Heading level={2} className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50">
+              Authorized Signatory
+            </Heading>
           </div>
+          <SignatureUploader
+            signature={vendor.signature_image}
+            setSignature={(sig) => setVendor((prev) => ({ ...prev, signature_image: sig }))}
+            label="Default Vendor Signature"
+          />
         </div>
 
         <div className="flex justify-end">
-          <button
+          <Button
             type="submit"
-            disabled={saving}
-            className="flex items-center space-x-2 bg-brand-500 hover:bg-brand-500/90 text-white px-6 py-3 rounded-xl font-medium shadow-lg shadow-primary/30 transition-all disabled:opacity-70"
-          >
-            <Save className="w-5 h-5" />
-            <span>{saving ? 'Saving...' : 'Save Settings'}</span>
-          </button>
+            variant="primary"
+            size="lg"
+            isLoading={saving}
+            icon={<Save className="w-4 h-4" />}
+            label={saving ? 'Saving...' : 'Save Settings'}
+          />
         </div>
       </form>
     </div>

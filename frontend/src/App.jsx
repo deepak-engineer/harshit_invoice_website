@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, Outlet } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, Outlet, Link } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
+import { LinkProvider } from '@astryxdesign/core/Link';
+import { Spinner } from '@astryxdesign/core/Spinner';
+import { useAppTheme } from './context/ThemeProvider.jsx';
 import Layout from './components/Layout';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
@@ -35,13 +38,13 @@ const RoleProtectedRoute = ({ allowedRole }) => {
         const res = await api.get('/check-auth');
         if (res.data.is_super_admin) localStorage.setItem('is_super_admin', 'true');
         else localStorage.setItem('is_super_admin', 'false');
-        
+
         setAuthStatus({
           loading: false,
           authenticated: res.data.authenticated,
-          role: res.data.role
+          role: res.data.role,
         });
-      } catch (error) {
+      } catch {
         setAuthStatus({ loading: false, authenticated: false, role: null });
       }
     };
@@ -50,8 +53,11 @@ const RoleProtectedRoute = ({ allowedRole }) => {
 
   if (authStatus.loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="h-8 w-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
+      <div className="min-h-screen flex flex-col gap-3 items-center justify-center bg-[#FAFAFA] dark:bg-[#09090B]">
+        <Spinner size="lg" />
+        <span className="font-mono text-xs uppercase tracking-widest text-zinc-500 dark:text-zinc-400">
+          Verifying session
+        </span>
       </div>
     );
   }
@@ -61,59 +67,81 @@ const RoleProtectedRoute = ({ allowedRole }) => {
   }
 
   if (allowedRole && authStatus.role !== allowedRole) {
-     // Redirect to their respective dashboard if wrong role
-     return <Navigate to={`/${authStatus.role}/dashboard`} replace />;
+    return <Navigate to={`/${authStatus.role}/dashboard`} replace />;
   }
 
   return <Outlet />;
 };
 
 function App() {
+  const { isDarkMode } = useAppTheme();
+
   return (
     <Router>
-      <Toaster position="top-right" />
-      <Routes>
-        <Route path="/login" element={<Login />} />
-        
-        {/* Admin Routes */}
-        <Route element={<RoleProtectedRoute allowedRole="admin" />}>
-          <Route path="/admin" element={<Layout />}>
-            <Route path="dashboard" element={<AdminDashboard />} />
-            <Route path="attendance-report" element={<AttendanceReport />} />
-            <Route path="attendance-list" element={<AdminAttendanceList />} />
-            <Route path="employees" element={<EmployeeManagement />} />
-            <Route path="manage-admins" element={<AdminManagement />} />
-            <Route path="sites" element={<SiteManagement />} />
-            <Route path="expenses" element={<AdminExpenses />} />
-            <Route path="security-requirements" element={<SecurityFormsList />} />
-            <Route path="security-requirements/new" element={<SecurityFormEdit />} />
-            <Route path="security-requirements/:id/edit" element={<SecurityFormEdit />} />
-            
-            {/* Existing Admin Features */}
-            <Route path="invoices" element={<Dashboard />} />
-            <Route path="invoice/new" element={<InvoiceForm />} />
-            <Route path="invoice/:id/edit" element={<InvoiceForm />} />
-            <Route path="settings" element={<VendorSettings />} />
-          </Route>
-        </Route>
+      <LinkProvider component={Link}>
+        <Toaster
+          position="top-right"
+          toastOptions={{
+            style: isDarkMode
+              ? {
+                  background: '#18181B',
+                  color: '#FAFAFA',
+                  border: '1px solid rgba(255,255,255,0.14)',
+                  borderRadius: '12px',
+                  fontSize: '13px',
+                }
+              : {
+                  background: '#FFFFFF',
+                  color: '#09090B',
+                  border: '1px solid rgba(24,24,27,0.1)',
+                  borderRadius: '12px',
+                  fontSize: '13px',
+                },
+          }}
+        />
+        <Routes>
+          <Route path="/login" element={<Login />} />
 
-        {/* Employee Routes */}
-        <Route element={<RoleProtectedRoute allowedRole="employee" />}>
-          <Route path="/employee" element={<Layout />}>
-            <Route path="dashboard" element={<EmployeeDashboard />} />
-            <Route path="attendance" element={<AttendanceFlow />} />
-            <Route path="expenses" element={<EmployeeExpenses />} />
-            <Route path="sites" element={<EmployeeSites />} />
-            <Route path="security-requirements" element={<SecurityFormsList />} />
-            <Route path="security-requirements/new" element={<SecurityFormEdit />} />
-            <Route path="security-requirements/:id/edit" element={<SecurityFormEdit />} />
+          {/* Admin Routes */}
+          <Route element={<RoleProtectedRoute allowedRole="admin" />}>
+            <Route path="/admin" element={<Layout />}>
+              <Route path="dashboard" element={<AdminDashboard />} />
+              <Route path="attendance-report" element={<AttendanceReport />} />
+              <Route path="attendance-list" element={<AdminAttendanceList />} />
+              <Route path="employees" element={<EmployeeManagement />} />
+              <Route path="manage-admins" element={<AdminManagement />} />
+              <Route path="sites" element={<SiteManagement />} />
+              <Route path="expenses" element={<AdminExpenses />} />
+              <Route path="security-requirements" element={<SecurityFormsList />} />
+              <Route path="security-requirements/new" element={<SecurityFormEdit />} />
+              <Route path="security-requirements/:id/edit" element={<SecurityFormEdit />} />
+
+              {/* Existing Admin Features */}
+              <Route path="invoices" element={<Dashboard />} />
+              <Route path="invoice/new" element={<InvoiceForm />} />
+              <Route path="invoice/:id/edit" element={<InvoiceForm />} />
+              <Route path="settings" element={<VendorSettings />} />
+            </Route>
           </Route>
-        </Route>
-        
-        {/* Legacy redirect for old URLs or root */}
-        <Route path="/" element={<Navigate to="/login" replace />} />
-        <Route path="*" element={<Navigate to="/login" replace />} />
-      </Routes>
+
+          {/* Employee Routes */}
+          <Route element={<RoleProtectedRoute allowedRole="employee" />}>
+            <Route path="/employee" element={<Layout />}>
+              <Route path="dashboard" element={<EmployeeDashboard />} />
+              <Route path="attendance" element={<AttendanceFlow />} />
+              <Route path="expenses" element={<EmployeeExpenses />} />
+              <Route path="sites" element={<EmployeeSites />} />
+              <Route path="security-requirements" element={<SecurityFormsList />} />
+              <Route path="security-requirements/new" element={<SecurityFormEdit />} />
+              <Route path="security-requirements/:id/edit" element={<SecurityFormEdit />} />
+            </Route>
+          </Route>
+
+          {/* Legacy redirect for old URLs or root */}
+          <Route path="/" element={<Navigate to="/login" replace />} />
+          <Route path="*" element={<Navigate to="/login" replace />} />
+        </Routes>
+      </LinkProvider>
     </Router>
   );
 }

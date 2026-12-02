@@ -1,7 +1,24 @@
 import React, { useState, useEffect } from 'react';
-import { Calendar, IndianRupee, Clock, CheckCircle, Wallet, X, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Calendar, IndianRupee, Clock, Wallet, ChevronLeft, ChevronRight, MapPin, Check } from 'lucide-react';
+import { Button } from '@astryxdesign/core/Button';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { Selector } from '@astryxdesign/core/Selector';
+import { PageHeader, StatCard, AppCard, StatusBadge, AppModal, LoadingView, EmptyView } from '../../components/ui/AstryxUI';
 import api from '../../utils/api';
 import { holidays2026 } from '../../utils/holidays2026';
+
+const SITE_STATUS_OPTIONS = [
+    { value: '', label: 'Select' },
+    { value: 'None', label: 'None' },
+    { value: 'N/A', label: 'N/A' },
+    { value: 'Panel Faulty', label: 'Panel Faulty' },
+];
+
+const STATE_OPTIONS = [
+    { value: '', label: 'All States' },
+    ...Object.keys(holidays2026).sort().map((state) => ({ value: state, label: state })),
+];
 
 const EmployeeDashboard = () => {
     const [stats, setStats] = useState(null);
@@ -10,33 +27,33 @@ const EmployeeDashboard = () => {
     const [requirements, setRequirements] = useState('');
     const [updating, setUpdating] = useState(false);
     const [reportingSiteId, setReportingSiteId] = useState(null);
-    
+
     // Site Assignment State
     const [searchTerm, setSearchTerm] = useState('');
     const [debouncedSearch, setDebouncedSearch] = useState('');
     const [searchState, setSearchState] = useState('');
     const [availableSites, setAvailableSites] = useState([]);
     const [isAssigning, setIsAssigning] = useState(false);
-    
-    // Create Site State
-    const [isCreatingSite, setIsCreatingSite] = useState(false);
-    const [newSiteData, setNewSiteData] = useState({ name: '', code: '', address: '', state: '', city: '' });
-    const [isSubmittingSite, setIsSubmittingSite] = useState(false);
-    
+
     // Salary Modal State
-    const [salaryReportModal, setSalaryReportModal] = useState({ isOpen: false, month: new Date().getMonth() + 1, year: new Date().getFullYear(), data: null, loading: false });
+    const [salaryReportModal, setSalaryReportModal] = useState({
+        isOpen: false,
+        month: new Date().getMonth() + 1,
+        year: new Date().getFullYear(),
+        data: null,
+        loading: false,
+    });
 
     const fetchStats = async () => {
         try {
-            // We fetch the basic employee data and today's attendance
             const [meRes, attRes] = await Promise.all([
                 api.get('/me'),
-                api.get('/me/attendance')
+                api.get('/me/attendance'),
             ]);
-            
+
             setStats({
                 employee: meRes.data,
-                today: attRes.data.today
+                today: attRes.data.today,
             });
             if (meRes.data.site) {
                 setSiteStatus(meRes.data.site.operational_status || 'N/A');
@@ -65,7 +82,7 @@ const EmployeeDashboard = () => {
             const res = await api.get(`/me/sites?search=${encodeURIComponent(debouncedSearch)}&state=${encodeURIComponent(searchState)}`);
             setAvailableSites(res.data);
         } catch (error) {
-            console.error("Error fetching sites", error);
+            console.error('Error fetching sites', error);
         }
     };
 
@@ -100,35 +117,14 @@ const EmployeeDashboard = () => {
         }
     };
 
-    const handleCreateSite = async (e) => {
-        e.preventDefault();
-        setIsSubmittingSite(true);
-        try {
-            const res = await api.post('/me/sites', newSiteData);
-            if (res.data.success) {
-                // Assign newly created site to employee
-                await api.post('/me/assign-site', { site_id: res.data.id });
-                await fetchStats();
-                setIsCreatingSite(false);
-                setNewSiteData({ name: '', code: '', address: '', state: '', city: '' });
-                alert('Site created and assigned successfully!');
-            }
-        } catch (error) {
-            console.error('Error creating site:', error);
-            alert(error.response?.data?.error || 'Failed to create site.');
-        } finally {
-            setIsSubmittingSite(false);
-        }
-    };
-
     const handleUpdateStatus = async (siteId) => {
-        if(!siteStatus || siteStatus === 'N/A') return;
+        if (!siteStatus || siteStatus === 'N/A') return;
         setUpdating(true);
         try {
             await api.post('/me/site-status', {
                 site_id: siteId,
                 status: siteStatus,
-                requirements: siteStatus === 'Requirements' ? requirements : ''
+                requirements: siteStatus === 'Requirements' ? requirements : '',
             });
             alert('Site status updated successfully!');
             fetchStats();
@@ -150,356 +146,409 @@ const EmployeeDashboard = () => {
     const fetchSalaryReport = async (month, year) => {
         try {
             const res = await api.get(`/me/salary-report?month=${month.toString().padStart(2, '0')}&year=${year}`);
-            
-            let data = res.data;
+
+            const data = res.data;
             const mStr = month.toString().padStart(2, '0');
             let holDays = 0;
-            
+
             if (data.state && holidays2026[data.state]) {
-                holidays2026[data.state].forEach(hDate => {
+                holidays2026[data.state].forEach((hDate) => {
                     if (hDate.startsWith(`${mStr}-`)) {
                         const day = parseInt(hDate.split('-')[1], 10);
                         const d = new Date(year, month - 1, day);
-                        if (d.getDay() !== 0) { // Not Sunday
+                        if (d.getDay() !== 0) {
                             holDays++;
                         }
                     }
                 });
             }
             data.holiday_days = holDays;
-            data.total_salary += (holDays * data.daily_salary);
-            
-            setSalaryReportModal(prev => ({ ...prev, data, loading: false }));
-        } catch(err) {
+            data.total_salary += holDays * data.daily_salary;
+
+            setSalaryReportModal((prev) => ({ ...prev, data, loading: false }));
+        } catch (err) {
             alert('Failed to load salary report');
-            setSalaryReportModal(prev => ({ ...prev, loading: false }));
+            setSalaryReportModal((prev) => ({ ...prev, loading: false }));
         }
     };
 
     const changeReportMonth = (direction) => {
-        setSalaryReportModal(prev => {
+        setSalaryReportModal((prev) => {
             let m = prev.month;
             let y = prev.year;
             if (direction === 'prev') {
                 m -= 1;
-                if (m === 0) { m = 12; y -= 1; }
+                if (m === 0) {
+                    m = 12;
+                    y -= 1;
+                }
             } else {
                 m += 1;
-                if (m === 13) { m = 1; y += 1; }
+                if (m === 13) {
+                    m = 1;
+                    y += 1;
+                }
             }
             fetchSalaryReport(m, y);
             return { ...prev, month: m, year: y, loading: true };
         });
     };
 
-    if (loading) return <div>Loading...</div>;
+    if (loading) return <LoadingView label="Loading dashboard..." />;
 
     const { employee, today } = stats;
 
     return (
         <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <h1 className="text-2xl font-bold text-gray-800 dark:text-white/90">
-                    Welcome, {employee.name} 
-                    <span className="text-lg text-gray-500 dark:text-gray-400 font-normal ml-2">
-                        (ID: {employee.emp_id})
+            <PageHeader
+                eyebrow={`Employee ID: ${employee.emp_id}`}
+                title={`Welcome, ${employee.name}`}
+                subtitle="View daily attendance, manage assigned sites, and inspect monthly salary slips."
+                actions={
+                    <Button
+                        variant="primary"
+                        size="md"
+                        label="My Salary Report"
+                        icon={<Wallet className="w-4 h-4" />}
+                        onClick={openSalaryReport}
+                    />
+                }
+            />
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 md:gap-5">
+                <StatCard
+                    label="Today's Status"
+                    value={today ? today.status : 'Not Checked In'}
+                    icon={Calendar}
+                    hint="Shift"
+                />
+                <StatCard
+                    label="Daily Salary"
+                    value={`₹${employee.daily_salary}`}
+                    icon={IndianRupee}
+                    hint="Rate"
+                />
+                <StatCard
+                    label="Check In Time"
+                    value={today?.check_in_time ? new Date(today.check_in_time).toLocaleTimeString() : '--:--'}
+                    icon={Clock}
+                    hint="Today"
+                />
+            </div>
+
+            <AppCard padding={5}>
+                <div className="flex items-center justify-between mb-4">
+                    <h2 className="font-display text-lg font-bold text-zinc-950 dark:text-zinc-50 flex items-center gap-2">
+                        <MapPin className="w-5 h-5 text-[#3E0F8D] dark:text-[#9564DD]" />
+                        Your Picked Sites
+                    </h2>
+                    <span className="font-mono text-xs text-zinc-500 dark:text-zinc-400">
+                        {(employee.sites || []).length} assigned
                     </span>
-                </h1>
-                <button 
-                    onClick={openSalaryReport} 
-                    className="flex items-center justify-center space-x-2 bg-primary text-white px-5 py-2.5 rounded-xl font-medium hover:bg-primary/90 transition-all shadow-sm hover:shadow-md"
-                >
-                    <Wallet className="w-5 h-5" />
-                    <span>My Salary Report</span>
-                </button>
-            </div>
-            
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 md:gap-6">
-                <div className="rounded-2xl border border-gray-200 bg-white p-5 md:p-6 dark:border-gray-800 dark:bg-white/3">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gray-100 dark:bg-gray-800">
-                        <Calendar className="size-6 text-gray-800 dark:text-white/90" />
-                    </div>
-                    <div className="mt-5 flex items-end justify-between">
-                        <div>
-                            <span className="text-sm text-gray-500 dark:text-gray-400">Today's Status</span>
-                            <h4 className="mt-2 text-2xl font-bold text-gray-800 dark:text-white/90">
-                                {today ? today.status : 'Not Checked In'}
-                            </h4>
-                        </div>
-                    </div>
                 </div>
 
-                <div className="rounded-2xl border border-gray-200 bg-white p-5 md:p-6 dark:border-gray-800 dark:bg-white/3">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gray-100 dark:bg-gray-800">
-                        <IndianRupee className="size-6 text-gray-800 dark:text-white/90" />
-                    </div>
-                    <div className="mt-5 flex items-end justify-between">
-                        <div>
-                            <span className="text-sm text-gray-500 dark:text-gray-400">Daily Salary</span>
-                            <h4 className="mt-2 text-2xl font-bold text-gray-800 dark:text-white/90">₹{employee.daily_salary}</h4>
-                        </div>
-                    </div>
-                </div>
-
-                <div className="rounded-2xl border border-gray-200 bg-white p-5 md:p-6 dark:border-gray-800 dark:bg-white/3">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gray-100 dark:bg-gray-800">
-                        <Clock className="size-6 text-gray-800 dark:text-white/90" />
-                    </div>
-                    <div className="mt-5 flex items-end justify-between">
-                        <div>
-                            <span className="text-sm text-gray-500 dark:text-gray-400">Check In Time</span>
-                            <h4 className="mt-2 text-2xl font-bold text-gray-800 dark:text-white/90">
-                                {today?.check_in_time ? new Date(today.check_in_time).toLocaleTimeString() : '--:--'}
-                            </h4>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div className="rounded-2xl border border-gray-200 bg-white px-4 pt-4 pb-3 sm:px-6 mt-6 dark:border-gray-800 dark:bg-white/3">
-                <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90 mb-4">Your Picked Sites</h2>
                 {employee.sites && employee.sites.length > 0 ? (
-                    <div className="space-y-4">
-                        {employee.sites.map(site => (
-                            <div key={site.id} className="bg-slate-50 dark:bg-gray-800/50 p-4 rounded-xl border border-slate-100 dark:border-gray-700">
+                    <div className="space-y-3">
+                        {employee.sites.map((site) => (
+                            <div
+                                key={site.id}
+                                className="bg-zinc-50/70 dark:bg-white/[0.02] p-4 rounded-xl border border-zinc-200/80 dark:border-white/10"
+                            >
                                 <div className="flex flex-col sm:flex-row justify-between sm:items-start gap-4">
-                                    <div className="mb-2 sm:mb-0">
-                                        <p className="font-medium text-slate-700 dark:text-white/90 text-lg">{site.name}</p>
-                                        <p className="text-sm font-semibold text-primary mb-1">Branch Code: {site.code}</p>
-                                        <p className="text-sm text-slate-500 dark:text-gray-400">{site.address}</p>
+                                    <div>
+                                        <p className="font-display font-bold text-zinc-950 dark:text-zinc-50 text-base">
+                                            {site.name}
+                                        </p>
+                                        <p className="font-mono text-xs font-semibold text-[#3E0F8D] dark:text-[#9564DD] mt-0.5 mb-1">
+                                            BRANCH: {site.code}
+                                        </p>
+                                        <p className="text-sm text-zinc-500 dark:text-zinc-400">{site.address}</p>
                                     </div>
-                                    <div className="flex space-x-2">
-                                        <button 
+                                    <div className="flex flex-wrap gap-2 shrink-0">
+                                        <Button
+                                            variant="secondary"
+                                            size="sm"
+                                            label={reportingSiteId === site.id ? 'Cancel' : 'Report Status'}
                                             onClick={() => setReportingSiteId(reportingSiteId === site.id ? null : site.id)}
-                                            className="px-3 py-1.5 bg-white border border-gray-200 text-gray-700 dark:bg-gray-800 dark:border-gray-600 dark:text-gray-300 text-sm rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
-                                        >
-                                            {reportingSiteId === site.id ? 'Cancel' : 'Report Status'}
-                                        </button>
-                                        <button 
+                                        />
+                                        <Button
+                                            variant="destructive"
+                                            size="sm"
+                                            label="Un-pick"
+                                            isDisabled={isAssigning}
                                             onClick={() => handleUnassignSite(site.id)}
-                                            disabled={isAssigning}
-                                            className="px-3 py-1.5 bg-red-50 text-red-600 border border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/20 text-sm rounded-lg hover:bg-red-100 transition-colors disabled:opacity-50"
-                                        >
-                                            Un-pick
-                                        </button>
+                                        />
                                     </div>
                                 </div>
 
                                 {reportingSiteId === site.id && (
-                                    <div className="mt-4 pt-4 border-t border-slate-200 dark:border-gray-700 space-y-3">
-                                        <div>
-                                            <label className="block text-xs font-medium text-slate-600 dark:text-gray-400 mb-1">Status</label>
-                                            <select 
-                                                value={siteStatus || ''} 
-                                                onChange={(e) => setSiteStatus(e.target.value)}
-                                                className="w-full px-3 py-1.5 text-sm border rounded-lg focus:ring-2 focus:ring-primary outline-none dark:bg-gray-900 dark:border-gray-700 dark:text-white/90"
-                                            >
-                                                <option value="" disabled>Select</option>
-                                                <option value="None">None</option>
-                                                <option value="N/A">N/A</option>
-                                                <option value="Panel Faulty">Panel Faulty</option>
-                                            </select>
+                                    <div className="mt-4 pt-4 border-t border-zinc-200/80 dark:border-white/10 flex flex-col sm:flex-row sm:items-end gap-3">
+                                        <div className="flex-1">
+                                            <Selector
+                                                label="Status"
+                                                size="md"
+                                                width="100%"
+                                                value={siteStatus || ''}
+                                                onChange={(val) => setSiteStatus(val)}
+                                                options={SITE_STATUS_OPTIONS}
+                                            />
                                         </div>
-                                        <button 
+                                        <Button
+                                            variant="primary"
+                                            size="md"
+                                            label={updating ? 'Updating...' : 'Save Status'}
+                                            isLoading={updating}
+                                            isDisabled={updating}
                                             onClick={() => handleUpdateStatus(site.id)}
-                                            disabled={updating}
-                                            className="px-4 py-1.5 bg-primary text-white text-sm rounded-lg font-medium hover:bg-primary/90 transition-colors disabled:opacity-50"
-                                        >
-                                            {updating ? 'Updating...' : 'Save Status'}
-                                        </button>
+                                        />
                                     </div>
                                 )}
                             </div>
                         ))}
                     </div>
                 ) : (
-                    <p className="text-sm text-slate-500">No sites picked yet. Search and pick a site below.</p>
+                    <EmptyView
+                        icon={<MapPin className="w-8 h-8 text-zinc-400" />}
+                        title="No sites picked yet"
+                        description="Search and pick an available branch site below."
+                    />
                 )}
-            </div>
+            </AppCard>
 
-            <div className="rounded-2xl border border-gray-200 bg-white px-4 pt-4 pb-3 sm:px-6 mt-6 dark:border-gray-800 dark:bg-white/3">
-                <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90 mb-4">Available Sites</h2>
+            <AppCard padding={5}>
+                <h2 className="font-display text-lg font-bold text-zinc-950 dark:text-zinc-50 mb-4">
+                    Available Sites
+                </h2>
                 <div className="space-y-4">
                     <div className="flex flex-col sm:flex-row gap-3">
-                            <input 
-                                type="text" 
-                                placeholder="Search site by Name or Branch Code..." 
+                        <div className="flex-1">
+                            <TextInput
+                                type="search"
+                                label="Search available sites"
+                                isLabelHidden
+                                size="lg"
+                                width="100%"
+                                placeholder="Search site by Name or Branch Code..."
                                 value={searchTerm}
-                                onChange={(e) => setSearchTerm(e.target.value)}
-                                className="flex-1 px-4 py-2 border border-gray-200 dark:border-gray-800 rounded-lg focus:ring-2 focus:ring-primary outline-none bg-white dark:bg-gray-900 text-gray-800 dark:text-white/90"
+                                onChange={(val) => setSearchTerm(val)}
+                                hasClear
                             />
-                            <select
+                        </div>
+                        <div className="w-full sm:w-52 shrink-0">
+                            <Selector
+                                label="Filter by State"
+                                isLabelHidden
+                                size="lg"
+                                width="100%"
+                                hasSearch
                                 value={searchState}
-                                onChange={(e) => setSearchState(e.target.value)}
-                                className="px-4 py-2 border border-gray-200 dark:border-gray-800 rounded-lg focus:ring-2 focus:ring-primary outline-none bg-white dark:bg-gray-900 text-gray-800 dark:text-white/90 min-w-[150px]"
-                            >
-                                <option value="">All States</option>
-                                {Object.keys(holidays2026).sort().map(state => (
-                                    <option key={state} value={state}>{state}</option>
-                                ))}
-                            </select>
-                        </div>
-                        {availableSites.length > 0 ? (
-                            <div className="max-h-60 overflow-y-auto custom-scrollbar space-y-2 border border-slate-100 dark:border-gray-700 rounded-lg p-2">
-                                {availableSites.map(site => (
-                                    <div key={site.id} className="flex justify-between items-center p-3 bg-slate-50 dark:bg-gray-800/50 rounded-lg hover:bg-slate-100 dark:hover:bg-gray-700/50 transition-colors border border-transparent dark:border-gray-700">
-                                        <div>
-                                            <p className="font-bold text-slate-700 dark:text-white/90 text-sm flex items-center gap-2">
-                                                <span>{site.name}</span>
-                                                {site.operational_status && (
-                                                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium
-                                                        ${site.operational_status === 'Panel Faulty' ? 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400' :
-                                                          'bg-gray-200 text-gray-800 dark:bg-gray-700 dark:text-gray-300'}`}
-                                                    >
-                                                        {site.operational_status}
-                                                    </span>
-                                                )}
-                                            </p>
-                                            <p className="text-xs text-slate-500 dark:text-gray-400">Branch Code: {site.code} - {site.city || site.address}</p>
-                                        </div>
-                                        {employee?.sites?.some(s => s.id === site.id) ? (
-                                            <span className="text-xs font-medium text-emerald-600 dark:text-emerald-500 bg-emerald-50 dark:bg-emerald-500/10 px-3 py-1 rounded-md border border-emerald-200 dark:border-emerald-500/20 flex items-center">
-                                                <svg className="w-3 h-3 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                                                </svg>
-                                                Picked by you
-                                            </span>
-                                        ) : site.picked_by_name ? (
-                                            <span className="text-xs font-medium text-amber-600 dark:text-amber-500 bg-amber-50 dark:bg-amber-500/10 px-3 py-1 rounded-md border border-amber-200 dark:border-amber-500/20">
-                                                Picked by {site.picked_by_name}
-                                            </span>
-                                        ) : (
-                                            <button 
-                                                onClick={() => handleAssignSite(site.id)}
-                                                disabled={isAssigning}
-                                                className="px-4 py-1.5 bg-primary text-white text-xs font-medium rounded-md hover:bg-primary/90 transition-colors disabled:opacity-50"
-                                            >
-                                                Pick
-                                            </button>
-                                        )}
-                                    </div>
-                                ))}
-                            </div>
-                        ) : (
-                            <p className="text-xs text-slate-400 p-2 text-center">No sites found matching "{searchTerm}"</p>
-                        )}
-                </div>
-            </div>
-            
-
-            
-
-            
-            {/* Salary Report Modal */}
-            {salaryReportModal.isOpen && (
-                <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4 backdrop-blur-sm">
-                    <div className="bg-white rounded-2xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
-                        <div className="bg-slate-50 border-b border-slate-100 px-6 py-4 flex justify-between items-center shrink-0">
-                            <h3 className="font-bold text-slate-800 flex items-center">
-                                <Wallet className="w-5 h-5 mr-2 text-primary" />
-                                My Salary Report
-                            </h3>
-                            <button 
-                                onClick={() => setSalaryReportModal({ isOpen: false, data: null })}
-                                className="text-slate-400 hover:text-slate-600 transition-colors"
-                            >
-                                <X className="w-5 h-5" />
-                            </button>
-                        </div>
-                        
-                        <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-white shrink-0">
-                            <button onClick={() => changeReportMonth('prev')} className="p-2 rounded-lg hover:bg-slate-100 text-slate-600 transition-colors">
-                                <ChevronLeft className="w-5 h-5" />
-                            </button>
-                            <h4 className="font-bold text-slate-700 bg-slate-50 px-4 py-1.5 rounded-lg border border-slate-100">
-                                {new Date(salaryReportModal.year, salaryReportModal.month - 1).toLocaleString('default', { month: 'long', year: 'numeric' })}
-                            </h4>
-                            <button onClick={() => changeReportMonth('next')} className="p-2 rounded-lg hover:bg-slate-100 text-slate-600 transition-colors">
-                                <ChevronRight className="w-5 h-5" />
-                            </button>
-                        </div>
-                        
-                        <div className="flex-1 overflow-y-auto p-6 bg-slate-50/50 custom-scrollbar">
-                            {salaryReportModal.loading ? (
-                                <div className="flex justify-center items-center py-20">
-                                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
-                                </div>
-                            ) : salaryReportModal.data ? (
-                                <div className="space-y-6">
-                                    <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-                                        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm text-center transform transition-transform hover:scale-105">
-                                            <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Present</div>
-                                            <div className="text-3xl font-black text-green-600">{salaryReportModal.data.present_days}</div>
-                                        </div>
-                                        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm text-center transform transition-transform hover:scale-105">
-                                            <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Half Days</div>
-                                            <div className="text-3xl font-black text-amber-500">{salaryReportModal.data.half_days}</div>
-                                        </div>
-                                        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm text-center transform transition-transform hover:scale-105">
-                                            <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Holidays</div>
-                                            <div className="text-3xl font-black text-blue-500">{salaryReportModal.data.holiday_days || 0}</div>
-                                        </div>
-                                        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm text-center transform transition-transform hover:scale-105">
-                                            <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Absent</div>
-                                            <div className="text-3xl font-black text-red-500">{salaryReportModal.data.absent_days}</div>
-                                        </div>
-                                        <div className="bg-primary/10 p-4 rounded-xl border border-primary/20 shadow-sm text-center transform transition-transform hover:scale-105 relative overflow-hidden">
-                                            <div className="absolute inset-0 bg-gradient-to-br from-white/40 to-transparent"></div>
-                                            <div className="text-xs font-bold text-primary/80 uppercase tracking-wider mb-1 relative z-10">Total</div>
-                                            <div className="text-2xl font-black text-primary relative z-10">₹{salaryReportModal.data.total_salary.toFixed(2)}</div>
-                                        </div>
-                                    </div>
-                                    
-                                    {salaryReportModal.data.state && (
-                                        <div className="text-xs text-slate-500 text-center">
-                                            Holidays calculated for: <strong className="text-slate-700">{salaryReportModal.data.state}</strong>
-                                        </div>
-                                    )}
-                                    
-                                    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
-                                        <table className="w-full text-left text-sm">
-                                            <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold">
-                                                <tr>
-                                                    <th className="px-6 py-3">Date</th>
-                                                    <th className="px-6 py-3 text-right">Status</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody className="divide-y divide-slate-100">
-                                                {salaryReportModal.data.records.length > 0 ? (
-                                                    salaryReportModal.data.records.map((r, i) => (
-                                                        <tr key={i} className="hover:bg-slate-50 transition-colors">
-                                                            <td className="px-6 py-3 font-medium text-slate-700">
-                                                                {new Date(r.attendance_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
-                                                            </td>
-                                                            <td className="px-6 py-3 text-right">
-                                                                <span className={`px-2.5 py-1 text-xs font-bold rounded-md border ${
-                                                                    r.status === 'PRESENT' || r.status === 'WORKING' ? 'bg-green-50 text-green-700 border-green-200' :
-                                                                    r.status === 'HALF_DAY' ? 'bg-amber-50 text-amber-700 border-amber-200' :
-                                                                    'bg-red-50 text-red-700 border-red-200'
-                                                                }`}>
-                                                                    {r.status}
-                                                                </span>
-                                                            </td>
-                                                        </tr>
-                                                    ))
-                                                ) : (
-                                                    <tr>
-                                                        <td colSpan="2" className="px-6 py-8 text-center text-slate-400 italic">
-                                                            No attendance records found for {new Date(salaryReportModal.year, salaryReportModal.month - 1).toLocaleString('default', { month: 'long', year: 'numeric' })}.
-                                                        </td>
-                                                    </tr>
-                                                )}
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                </div>
-                            ) : (
-                                <div className="text-center text-slate-500 py-10">Failed to load data</div>
-                            )}
+                                onChange={(val) => setSearchState(val)}
+                                options={STATE_OPTIONS}
+                                placeholder="All States"
+                            />
                         </div>
                     </div>
+
+                    {availableSites.length > 0 ? (
+                        <div className="max-h-72 overflow-y-auto custom-scrollbar space-y-2 border border-zinc-200/80 dark:border-white/10 rounded-xl p-2.5 bg-zinc-50/50 dark:bg-black/20">
+                            {availableSites.map((site) => (
+                                <div
+                                    key={site.id}
+                                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-white dark:bg-[#121216] rounded-xl border border-zinc-200/70 dark:border-white/10"
+                                >
+                                    <div>
+                                        <div className="font-semibold text-zinc-900 dark:text-zinc-100 text-sm flex flex-wrap items-center gap-2">
+                                            <span>{site.name}</span>
+                                            {site.operational_status && (
+                                                <StatusBadge status={site.operational_status} />
+                                            )}
+                                        </div>
+                                        <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                                            <span className="font-mono">{site.code}</span> — {site.city || site.address}
+                                        </p>
+                                    </div>
+                                    {employee?.sites?.some((s) => s.id === site.id) ? (
+                                        <StatusBadge
+                                            status="ACTIVE"
+                                            label="Picked by you"
+                                            icon={<Check className="w-3.5 h-3.5" />}
+                                        />
+                                    ) : site.picked_by_name ? (
+                                        <StatusBadge
+                                            status="WORKING"
+                                            label={`Picked by ${site.picked_by_name}`}
+                                        />
+                                    ) : (
+                                        <Button
+                                            variant="primary"
+                                            size="sm"
+                                            label="Pick"
+                                            isDisabled={isAssigning}
+                                            onClick={() => handleAssignSite(site.id)}
+                                        />
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                    ) : (
+                        <p className="text-xs font-mono text-zinc-400 p-4 text-center">
+                            No sites found matching &quot;{searchTerm}&quot;
+                        </p>
+                    )}
                 </div>
-            )}
+            </AppCard>
+
+            <AppModal
+                isOpen={salaryReportModal.isOpen}
+                onClose={() => setSalaryReportModal({ isOpen: false, data: null })}
+                title="My Salary Report"
+                subtitle="Monthly attendance breakdown, regional holidays, and estimated payout."
+                width={680}
+                purpose="informational"
+                footer={
+                    <div className="flex justify-end w-full">
+                        <Button
+                            variant="secondary"
+                            size="md"
+                            label="Close"
+                            onClick={() => setSalaryReportModal({ isOpen: false, data: null })}
+                        />
+                    </div>
+                }
+            >
+                <div className="space-y-5">
+                    <div className="flex justify-between items-center p-2.5 rounded-xl border border-zinc-200/80 dark:border-white/10 bg-zinc-50 dark:bg-white/[0.03]">
+                        <IconButton
+                            variant="ghost"
+                            size="md"
+                            label="Previous month"
+                            icon={<ChevronLeft className="w-5 h-5" />}
+                            onClick={() => changeReportMonth('prev')}
+                        />
+                        <h4 className="font-display font-bold text-zinc-900 dark:text-zinc-100">
+                            {new Date(salaryReportModal.year, salaryReportModal.month - 1).toLocaleString('default', {
+                                month: 'long',
+                                year: 'numeric',
+                            })}
+                        </h4>
+                        <IconButton
+                            variant="ghost"
+                            size="md"
+                            label="Next month"
+                            icon={<ChevronRight className="w-5 h-5" />}
+                            onClick={() => changeReportMonth('next')}
+                        />
+                    </div>
+
+                    {salaryReportModal.loading ? (
+                        <LoadingView label="Calculating monthly salary..." />
+                    ) : salaryReportModal.data ? (
+                        <div className="space-y-5">
+                            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                                <div className="bg-zinc-50 dark:bg-white/[0.03] p-3.5 rounded-xl border border-zinc-200/80 dark:border-white/10 text-center">
+                                    <div className="font-mono text-[10px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-1">
+                                        Present
+                                    </div>
+                                    <div className="font-display text-2xl font-black text-emerald-600 dark:text-emerald-400">
+                                        {salaryReportModal.data.present_days}
+                                    </div>
+                                </div>
+                                <div className="bg-zinc-50 dark:bg-white/[0.03] p-3.5 rounded-xl border border-zinc-200/80 dark:border-white/10 text-center">
+                                    <div className="font-mono text-[10px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-1">
+                                        Half Days
+                                    </div>
+                                    <div className="font-display text-2xl font-black text-amber-500">
+                                        {salaryReportModal.data.half_days}
+                                    </div>
+                                </div>
+                                <div className="bg-zinc-50 dark:bg-white/[0.03] p-3.5 rounded-xl border border-zinc-200/80 dark:border-white/10 text-center">
+                                    <div className="font-mono text-[10px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-1">
+                                        Holidays
+                                    </div>
+                                    <div className="font-display text-2xl font-black text-blue-500">
+                                        {salaryReportModal.data.holiday_days || 0}
+                                    </div>
+                                </div>
+                                <div className="bg-zinc-50 dark:bg-white/[0.03] p-3.5 rounded-xl border border-zinc-200/80 dark:border-white/10 text-center">
+                                    <div className="font-mono text-[10px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-1">
+                                        Absent
+                                    </div>
+                                    <div className="font-display text-2xl font-black text-red-500">
+                                        {salaryReportModal.data.absent_days}
+                                    </div>
+                                </div>
+                                <div className="col-span-2 sm:col-span-1 bg-[#3E0F8D]/10 dark:bg-[#9564DD]/15 p-3.5 rounded-xl border border-[#3E0F8D]/25 dark:border-[#9564DD]/30 text-center">
+                                    <div className="font-mono text-[10px] font-bold text-[#3E0F8D] dark:text-[#9564DD] uppercase tracking-wider mb-1">
+                                        Total
+                                    </div>
+                                    <div className="font-mono text-xl font-black text-[#3E0F8D] dark:text-zinc-50">
+                                        ₹{salaryReportModal.data.total_salary.toFixed(2)}
+                                    </div>
+                                </div>
+                            </div>
+
+                            {salaryReportModal.data.state && (
+                                <div className="text-xs font-mono text-zinc-500 dark:text-zinc-400 text-center">
+                                    Holidays calculated for:{' '}
+                                    <strong className="text-zinc-800 dark:text-zinc-200">
+                                        {salaryReportModal.data.state}
+                                    </strong>
+                                </div>
+                            )}
+
+                            <div className="border border-zinc-200/80 dark:border-white/10 rounded-xl overflow-hidden bg-white dark:bg-black/20">
+                                <table className="w-full text-left text-sm">
+                                    <thead className="bg-zinc-50 dark:bg-white/[0.03] border-b border-zinc-200/80 dark:border-white/10 font-mono text-xs uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                                        <tr>
+                                            <th className="px-5 py-3">Date</th>
+                                            <th className="px-5 py-3 text-right">Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-zinc-200/60 dark:divide-white/5">
+                                        {salaryReportModal.data.records.length > 0 ? (
+                                            salaryReportModal.data.records.map((r, i) => (
+                                                <tr
+                                                    key={i}
+                                                    className="hover:bg-zinc-50/70 dark:hover:bg-white/[0.02] transition-colors"
+                                                >
+                                                    <td className="px-5 py-3 font-medium text-zinc-800 dark:text-zinc-200">
+                                                        {new Date(r.attendance_date).toLocaleDateString('en-GB', {
+                                                            day: 'numeric',
+                                                            month: 'short',
+                                                            year: 'numeric',
+                                                        })}
+                                                    </td>
+                                                    <td className="px-5 py-3 text-right">
+                                                        <StatusBadge status={r.status} />
+                                                    </td>
+                                                </tr>
+                                            ))
+                                        ) : (
+                                            <tr>
+                                                <td
+                                                    colSpan="2"
+                                                    className="px-5 py-8 text-center text-zinc-400 italic"
+                                                >
+                                                    No attendance records found for{' '}
+                                                    {new Date(salaryReportModal.year, salaryReportModal.month - 1).toLocaleString(
+                                                        'default',
+                                                        { month: 'long', year: 'numeric' },
+                                                    )}
+                                                    .
+                                                </td>
+                                            </tr>
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    ) : (
+                        <div className="text-center text-zinc-500 dark:text-zinc-400 py-10">
+                            Failed to load data
+                        </div>
+                    )}
+                </div>
+            </AppModal>
         </div>
     );
 };

@@ -1,350 +1,404 @@
 import React, { useState, useEffect } from 'react';
-
-const INDIAN_STATES = [
-    "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", "Goa", "Gujarat", 
-    "Haryana", "Himachal Pradesh", "Jharkhand", "Karnataka", "Kerala", "Madhya Pradesh", "Maharashtra", 
-    "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Punjab", "Rajasthan", "Sikkim", 
-    "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand", "West Bengal",
-    "Andaman and Nicobar Islands", "Chandigarh", "Dadra and Nagar Haveli and Daman and Diu", 
-    "Delhi", "Lakshadweep", "Puducherry", "Ladakh", "Jammu and Kashmir"
-];
-
-import { Receipt, Search, Filter, CheckCircle, XCircle, Clock, MapPin, Users, Download, IndianRupee, Trash2 } from 'lucide-react';
+import {
+  Receipt,
+  Search,
+  CheckCircle,
+  XCircle,
+  MapPin,
+  IndianRupee,
+  Trash2,
+  Eye,
+} from 'lucide-react';
+import { Button } from '@astryxdesign/core/Button';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { Selector } from '@astryxdesign/core/Selector';
+import {
+  PageHeader,
+  StatusBadge,
+  AppModal,
+  LoadingView,
+  EmptyView,
+} from '../../components/ui/AstryxUI';
 import api from '../../utils/api';
 import toast from 'react-hot-toast';
 
+const INDIAN_STATES = [
+  'Andhra Pradesh',
+  'Arunachal Pradesh',
+  'Assam',
+  'Bihar',
+  'Chhattisgarh',
+  'Goa',
+  'Gujarat',
+  'Haryana',
+  'Himachal Pradesh',
+  'Jharkhand',
+  'Karnataka',
+  'Kerala',
+  'Madhya Pradesh',
+  'Maharashtra',
+  'Manipur',
+  'Meghalaya',
+  'Mizoram',
+  'Nagaland',
+  'Odisha',
+  'Punjab',
+  'Rajasthan',
+  'Sikkim',
+  'Tamil Nadu',
+  'Telangana',
+  'Tripura',
+  'Uttar Pradesh',
+  'Uttarakhand',
+  'West Bengal',
+  'Andaman and Nicobar Islands',
+  'Chandigarh',
+  'Dadra and Nagar Haveli and Daman and Diu',
+  'Delhi',
+  'Lakshadweep',
+  'Puducherry',
+  'Ladakh',
+  'Jammu and Kashmir',
+];
+
 const AdminExpenses = () => {
-    const [expenses, setExpenses] = useState([]);
-    const [loading, setLoading] = useState(true);
-    
-    // Filters
-    const [search, setSearch] = useState('');
-    const [debouncedSearch, setDebouncedSearch] = useState('');
-    const [stateFilter, setStateFilter] = useState('');
-    const [states, setStates] = useState([]);
-    const [selectedExpense, setSelectedExpense] = useState(null);
-    const [viewingPhoto, setViewingPhoto] = useState(null);
+  const [expenses, setExpenses] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [stateFilter, setStateFilter] = useState('');
+  const [selectedExpense, setSelectedExpense] = useState(null);
+  const [viewingPhoto, setViewingPhoto] = useState(null);
 
-    useEffect(() => {
-        fetchExpenses();
-    }, []);
+  useEffect(() => {
+    fetchExpenses();
+  }, []);
 
-    useEffect(() => {
-        const timer = setTimeout(() => {
-            setDebouncedSearch(search);
-        }, 300);
-        return () => clearTimeout(timer);
-    }, [search]);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
-    const fetchExpenses = async () => {
-        try {
-            const res = await api.get('/expenses');
-            const data = res.data || [];
-            setExpenses(data);
-            
-            const uniqueStates = [...new Set(data.map(item => item.state).filter(Boolean))];
-            setStates(uniqueStates);
-        } catch (err) {
-            toast.error('Failed to load expenses');
-        } finally {
-            setLoading(false);
-        }
-    };
+  const fetchExpenses = async () => {
+    try {
+      const res = await api.get('/expenses');
+      setExpenses(res.data || []);
+    } catch {
+      toast.error('Failed to load expenses');
+    } finally {
+      setLoading(false);
+    }
+  };
 
-        const handleUpdateStatus = async (id, newStatus) => {
-        try {
-            await api.put(`/expenses/${id}/status`, { status: newStatus });
-            toast.success(`Expense ${newStatus.toLowerCase()} successfully`);
-            setSelectedExpense(null);
-            fetchExpenses();
-        } catch (err) {
-            toast.error(`Failed to update expense status`);
-        }
-    };
+  const handleUpdateStatus = async (id, newStatus) => {
+    try {
+      await api.put(`/expenses/${id}/status`, { status: newStatus });
+      toast.success(`Expense ${newStatus.toLowerCase()} successfully`);
+      setSelectedExpense(null);
+      fetchExpenses();
+    } catch {
+      toast.error('Failed to update expense status');
+    }
+  };
 
-    const handleDeleteExpense = async (id) => {
-        if (!window.confirm("Are you sure you want to delete this expense? This cannot be undone.")) return;
-        try {
-            await api.delete(`/expenses/${id}`);
-            toast.success("Expense deleted successfully");
-            setSelectedExpense(null);
-            fetchExpenses();
-        } catch (err) {
-            toast.error("Failed to delete expense");
-        }
-    };
+  const handleDeleteExpense = async (id) => {
+    if (!window.confirm('Are you sure you want to delete this expense? This cannot be undone.'))
+      return;
+    try {
+      await api.delete(`/expenses/${id}`);
+      toast.success('Expense deleted successfully');
+      setSelectedExpense(null);
+      fetchExpenses();
+    } catch {
+      toast.error('Failed to delete expense');
+    }
+  };
 
-    const filteredExpenses = expenses.filter(exp => {
-        const matchesSearch = debouncedSearch === '' || 
-            exp.emp_name.toLowerCase().includes(debouncedSearch.toLowerCase()) || 
-            (exp.description && exp.description.toLowerCase().includes(debouncedSearch.toLowerCase())) ||
-            exp.emp_code.toLowerCase().includes(debouncedSearch.toLowerCase());
-            
-        const matchesState = stateFilter === '' || exp.state === stateFilter;
-        
-        return matchesSearch && matchesState;
-    });
+  const filteredExpenses = expenses.filter((exp) => {
+    const matchesSearch =
+      debouncedSearch === '' ||
+      exp.emp_name.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
+      (exp.description && exp.description.toLowerCase().includes(debouncedSearch.toLowerCase())) ||
+      exp.emp_code.toLowerCase().includes(debouncedSearch.toLowerCase());
 
-    const totalAmount = filteredExpenses.reduce((sum, exp) => sum + parseFloat(exp.amount || 0), 0);
+    const matchesState = stateFilter === '' || exp.state === stateFilter;
 
-        return (
-        <div className="space-y-6 max-w-7xl mx-auto">
-            <div className="flex flex-col gap-4">
-                <div className="flex flex-col md:flex-row justify-between md:items-center gap-4">
-                    <div>
-                        <h1 className="text-2xl font-bold text-gray-800 dark:text-white/90 flex items-center">
-                            <Receipt className="w-7 h-7 mr-3 text-brand-500" />
-                            Expense Tracker
-                        </h1>
-                        <p className="text-gray-500 dark:text-gray-400 text-sm mt-1">Track and manage employee expenses by site/team</p>
-                    </div>
-                    
-                    <div className="bg-white dark:bg-gray-900 px-5 py-3 rounded-2xl shadow-theme-xs border border-gray-100 dark:border-gray-800 flex items-center justify-between min-w-[200px]">
-                        <div>
-                            <p className="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider mb-1">Total (Filtered)</p>
-                            <p className="text-xl font-bold text-gray-800 dark:text-white/90 flex items-center">
-                                <IndianRupee className="w-5 h-5 mr-1 text-brand-500" />
-                                {totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                            </p>
-                        </div>
-                    </div>
-                </div>
+    return matchesSearch && matchesState;
+  });
+
+  const totalAmount = filteredExpenses.reduce((sum, exp) => sum + parseFloat(exp.amount || 0), 0);
+
+  const stateOptions = [
+    { value: '', label: 'All States/Sites' },
+    ...INDIAN_STATES.map((s) => ({ value: s, label: s })),
+  ];
+
+  return (
+    <div className="space-y-6 max-w-7xl mx-auto">
+      <PageHeader
+        eyebrow="06 // Finance"
+        title="Expense Tracker"
+        subtitle="Review receipts, approve reimbursements, and filter by state"
+        icon={Receipt}
+        actions={
+          <div className="rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#121216] px-5 py-3 shadow-card flex items-center gap-3 min-w-[210px]">
+            <div>
+              <p className="font-mono text-[10px] font-semibold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider">
+                Total (Filtered)
+              </p>
+              <p className="font-display text-xl font-bold text-zinc-950 dark:text-zinc-50 flex items-center mt-0.5">
+                <IndianRupee className="w-4 h-4 mr-1 text-[#3E0F8D] dark:text-[#9564DD]" />
+                {totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+              </p>
             </div>
+          </div>
+        }
+      />
 
-            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-theme-xs border border-gray-100 dark:border-gray-800 overflow-hidden">
-                <div className="p-4 border-b border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/50 flex flex-col lg:flex-row lg:items-center gap-4">
-                    
-                    
-
-                    <div className="flex flex-1 flex-col sm:flex-row gap-3">
-                        <div className="relative flex-1">
-                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 dark:text-gray-500" />
-                            <input
-                                type="text"
-                                placeholder="Search employee..."
-                                value={search}
-                                onChange={(e) => setSearch(e.target.value)}
-                                className="w-full pl-9 pr-4 py-2 text-sm border border-gray-200 dark:border-gray-800 rounded-xl focus:ring-2 focus:ring-brand-500 outline-none"
-                            />
-                        </div>
-                        <select 
-                            value={stateFilter} 
-                            onChange={e => setStateFilter(e.target.value)}
-                            className="flex-1 px-3 py-2 text-sm border border-gray-200 dark:border-gray-800 rounded-xl focus:ring-2 focus:ring-brand-500 outline-none bg-white dark:bg-gray-900"
-                        >
-                            <option value="">All States/Sites</option>
-                            {INDIAN_STATES.map(s => <option key={s} value={s}>{s}</option>)}
-                        </select>
-                    </div>
-                </div>
-
-                <div className="w-full">
-                    {loading ? (
-                        <div className="p-12 text-center flex justify-center">
-                            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-500"></div>
-                        </div>
-                    ) : filteredExpenses.length === 0 ? (
-                        <div className="p-12 text-center text-gray-500 dark:text-gray-400">
-                            No expenses found matching the criteria.
-                        </div>
-                    ) : (
-                        <table className="w-full text-left text-sm text-gray-600 dark:text-gray-400">
-                            <thead className="bg-gray-50 dark:bg-gray-800/50 text-gray-500 dark:text-gray-400 font-medium border-b border-gray-100 dark:border-gray-800 text-[10px] md:text-sm">
-                                <tr>
-                                    <th className="px-2 py-2 md:px-6 md:py-4">Employee</th>
-                                    <th className="px-2 py-2 md:px-6 md:py-4 hidden sm:table-cell">Location</th>
-                                    <th className="px-2 py-2 md:px-6 md:py-4">Category</th>
-                                    <th className="px-2 py-2 md:px-6 md:py-4 text-right">Amount (₹)</th>
-                                    <th className="px-2 py-2 md:px-6 md:py-4 hidden md:table-cell">Date</th>
-                                    <th className="px-2 py-2 md:px-6 md:py-4 text-center">Status</th>
-                                    <th className="px-2 py-2 md:px-6 md:py-4 text-center">Action</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-                                {filteredExpenses.map((exp) => (
-                                    <tr key={exp.id} className="hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors group">
-                                        <td className="px-2 py-2 md:px-6 md:py-4">
-                                            <div className="font-bold text-[10px] md:text-sm text-gray-800 dark:text-white/90 truncate max-w-[80px] md:max-w-none">{exp.emp_name}</div>
-                                            <div className="text-[8px] md:text-xs text-gray-400 dark:text-gray-500 hidden sm:block">Emp ID: {exp.emp_code} | Exp ID: #{exp.id.toString(16).toUpperCase()}</div>
-                                        </td>
-                                        <td className="px-2 py-2 md:px-6 md:py-4 hidden sm:table-cell">
-                                            <div className="flex items-center text-[10px] md:text-sm text-gray-700 dark:text-gray-300 truncate max-w-[80px] md:max-w-none">
-                                                <MapPin className="w-3 h-3 md:w-3.5 md:h-3.5 mr-1 md:mr-1.5 text-gray-400 dark:text-gray-500 shrink-0" />
-                                                <span className="truncate">{exp.state || 'N/A'}</span>
-                                            </div>
-                                        </td>
-                                        <td className="px-2 py-2 md:px-6 md:py-4">
-                                            <span className="font-semibold text-[10px] md:text-sm text-gray-700 dark:text-gray-300">{exp.category}</span>
-                                        </td>
-                                        <td className="px-2 py-2 md:px-6 md:py-4 text-right">
-                                            <span className="font-bold text-[10px] md:text-sm text-gray-800 dark:text-white/90">
-                                                {parseFloat(exp.amount).toFixed(2)}
-                                            </span>
-                                        </td>
-                                        <td className="px-2 py-2 md:px-6 md:py-4 text-[10px] md:text-sm text-gray-500 dark:text-gray-400 hidden md:table-cell">
-                                            {new Date(exp.expense_date).toLocaleDateString('en-GB')}
-                                        </td>
-                                        <td className="px-2 py-2 md:px-6 md:py-4 text-center">
-                                            <span className={`px-2 py-1 rounded text-[10px] md:text-xs font-bold ${
-                                                exp.status === 'APPROVED' ? 'bg-success-50 text-success-700' :
-                                                exp.status === 'REJECTED' ? 'bg-error-50 text-error-700' :
-                                                'bg-warning-50 text-warning-700'
-                                            }`}>
-                                                {exp.status || 'PENDING'}
-                                            </span>
-                                        </td>
-                                        <td className="px-2 py-2 md:px-6 md:py-4 text-center">
-                                            <button 
-                                                onClick={() => setSelectedExpense(exp)}
-                                                className="px-1.5 py-1 md:px-3 md:py-1.5 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 font-semibold rounded md:rounded-lg text-[10px] md:text-xs transition-colors"
-                                            >
-                                                View
-                                            </button>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    )}
-                </div>
-
-            </div>
-
-            {/* View / Process Modal */}
-            {selectedExpense && (
-                <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4 backdrop-blur-sm">
-                    <div className="bg-white dark:bg-gray-900 rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
-                        <div className="p-4 border-b border-gray-100 dark:border-gray-800 flex justify-between items-center bg-gray-50 dark:bg-gray-800/50">
-                            <h2 className="text-xl font-bold text-gray-800 dark:text-white/90">Expense Details</h2>
-                            <button onClick={() => setSelectedExpense(null)} className="text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:text-gray-400">
-                                <XCircle className="w-6 h-6" />
-                            </button>
-                        </div>
-                        
-                        <div className="p-6 overflow-y-auto custom-scrollbar space-y-5">
-                            <div className="flex justify-between items-start">
-                                <div>
-                                    <h3 className="font-bold text-lg text-gray-800 dark:text-white/90">{selectedExpense.emp_name}</h3>
-                                    <p className="text-sm text-gray-500 dark:text-gray-400">Emp ID: {selectedExpense.emp_code} | Exp ID: #{selectedExpense.id.toString(16).toUpperCase()}</p>
-                                </div>
-                                <div className="text-right">
-                                    <p className="text-2xl font-bold text-brand-500 flex items-center justify-end">
-                                        <IndianRupee className="w-5 h-5 mr-1" />
-                                        {parseFloat(selectedExpense.amount).toFixed(2)}
-                                    </p>
-                                    <p className="text-sm font-semibold text-gray-600 dark:text-gray-400 mb-1">{selectedExpense.category}</p>
-                                    <span className={`px-2 py-0.5 rounded text-xs font-bold inline-block ${
-                                        selectedExpense.status === 'APPROVED' ? 'bg-success-50 text-success-700' :
-                                        selectedExpense.status === 'REJECTED' ? 'bg-error-50 text-error-700' :
-                                        'bg-warning-50 text-warning-700'
-                                    }`}>
-                                        {selectedExpense.status || 'PENDING'}
-                                    </span>
-                                </div>
-                            </div>
-                            
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-gray-50 dark:bg-gray-800/50 p-4 rounded-xl border border-gray-100 dark:border-gray-800">
-                                <div>
-                                    <p className="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider mb-1">State / Site</p>
-                                    <p className="text-sm font-semibold text-gray-700 dark:text-gray-300 flex items-center">
-                                        <MapPin className="w-4 h-4 mr-1.5 text-gray-400 dark:text-gray-500" />
-                                        {selectedExpense.state || 'N/A'}
-                                    </p>
-                                </div>
-                                <div>
-                                    <p className="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider mb-1">Date</p>
-                                    <p className="text-sm font-semibold text-gray-700 dark:text-gray-300">
-                                        {new Date(selectedExpense.expense_date).toLocaleDateString('en-GB')}
-                                    </p>
-                                </div>
-                                                            </div>
-
-                            <div>
-                                <p className="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider mb-2">Description</p>
-                                <p className="text-sm text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-3 rounded-xl min-h-[60px]">
-                                    {selectedExpense.description || <span className="text-gray-400 dark:text-gray-500 italic">No description provided</span>}
-                                </p>
-                            </div>
-
-                            <div>
-                                <p className="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider mb-2">Receipt / Bill Photo</p>
-                                {selectedExpense.receipt_photo ? (
-                                    <div className="border border-gray-200 dark:border-gray-800 rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-800 flex justify-center cursor-pointer hover:opacity-90 transition-opacity" onClick={() => setViewingPhoto(`${api.defaults.baseURL.replace(/\/api$/, '')}/uploads/expenses/${selectedExpense.receipt_photo}`)}>
-                                        <img 
-                                            src={`${api.defaults.baseURL.replace(/\/api$/, '')}/uploads/expenses/${selectedExpense.receipt_photo}`} 
-                                            alt="Receipt" 
-                                            className="max-h-64 object-contain"
-                                        />
-                                        <div className="absolute inset-0 flex items-center justify-center opacity-0 hover:opacity-100 bg-black/10 transition-opacity">
-                                            <span className="bg-black/60 text-white px-3 py-1.5 rounded-lg text-sm font-semibold backdrop-blur-sm shadow-lg">Click to Enlarge</span>
-                                        </div>
-                                    </div>
-                                ) : (
-                                    <div className="bg-gray-50 dark:bg-gray-800/50 border border-dashed border-gray-200 dark:border-gray-800 p-6 rounded-xl text-center text-gray-400 dark:text-gray-500">
-                                        No receipt attached
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-
-                        {/* Actions */}
-                        <div className="p-4 border-t border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/50 flex flex-col sm:flex-row gap-3">
-                            {(!selectedExpense.status || selectedExpense.status === 'PENDING') && (
-                                <>
-                                    <button 
-                                        onClick={() => handleUpdateStatus(selectedExpense.id, 'APPROVED')}
-                                        className="w-full bg-success-500 hover:bg-success-600 text-white py-2.5 rounded-xl font-bold transition-colors shadow-theme-xs flex items-center justify-center"
-                                    >
-                                        <CheckCircle className="w-4 h-4 mr-2" />
-                                        Approve
-                                    </button>
-                                    <button 
-                                        onClick={() => handleUpdateStatus(selectedExpense.id, 'REJECTED')}
-                                        className="w-full bg-error-500 hover:bg-error-600 text-white py-2.5 rounded-xl font-bold transition-colors shadow-theme-xs flex items-center justify-center"
-                                    >
-                                        <XCircle className="w-4 h-4 mr-2" />
-                                        Reject
-                                    </button>
-                                </>
-                            )}
-                            <button 
-                                onClick={() => handleDeleteExpense(selectedExpense.id)}
-                                className="w-full bg-error-50 dark:bg-error-500/10 hover:bg-error-100 dark:bg-error-500/20 text-error-600 dark:text-error-500 border border-error-200 dark:border-error-800 py-2.5 rounded-xl font-bold transition-colors shadow-theme-xs flex items-center justify-center"
-                            >
-                                <Trash2 className="w-4 h-4 mr-2" />
-                                Delete
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {/* Photo Viewer Modal */}
-            {viewingPhoto && (
-                <div 
-                    className="fixed inset-0 bg-black/80 flex items-center justify-center z-[100] p-4 backdrop-blur-sm"
-                    onClick={() => setViewingPhoto(null)}
-                >
-                    <button 
-                        className="absolute top-6 right-6 text-white/70 hover:text-white bg-black/40 hover:bg-black/60 rounded-full p-2 transition-all"
-                        onClick={() => setViewingPhoto(null)}
-                    >
-                        <XCircle className="w-6 h-6" />
-                    </button>
-                    <div 
-                        className="max-w-4xl max-h-[90vh] overflow-hidden rounded-2xl shadow-2xl ring-1 ring-white/20"
-                        onClick={(e) => e.stopPropagation()}
-                    >
-                        <img 
-                            src={viewingPhoto} 
-                            alt="Enlarged Receipt" 
-                            className="w-auto h-auto max-w-full max-h-[90vh] object-contain"
-                        />
-                    </div>
-                </div>
-            )}
+      <div className="rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#121216] shadow-card overflow-hidden">
+        <div className="p-4 border-b border-zinc-200/70 dark:border-white/10 bg-zinc-50/70 dark:bg-white/[0.02] flex flex-col sm:flex-row gap-3">
+          <div className="flex-1">
+            <TextInput
+              type="search"
+              label="Search expenses"
+              isLabelHidden
+              value={search}
+              onChange={setSearch}
+              placeholder="Search employee or description..."
+              startIcon={<Search className="w-4 h-4" />}
+              hasClear
+              width="100%"
+            />
+          </div>
+          <div className="w-full sm:w-64">
+            <Selector
+              label="Filter by state"
+              isLabelHidden
+              value={stateFilter}
+              options={stateOptions}
+              onChange={setStateFilter}
+              hasSearch
+              width="100%"
+            />
+          </div>
         </div>
-    );
+
+        <div className="w-full overflow-x-auto">
+          {loading ? (
+            <LoadingView label="Loading expenses..." />
+          ) : filteredExpenses.length === 0 ? (
+            <div className="p-6">
+              <EmptyView
+                icon={<Receipt className="w-8 h-8" />}
+                title="No expenses found"
+                description="No expenses matched your current search or state filter."
+              />
+            </div>
+          ) : (
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-zinc-200/70 dark:border-white/10 bg-zinc-50/60 dark:bg-white/[0.02] font-mono text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                  <th className="px-3 py-3 md:px-6 font-medium">Employee</th>
+                  <th className="px-3 py-3 md:px-6 font-medium hidden sm:table-cell">Location</th>
+                  <th className="px-3 py-3 md:px-6 font-medium">Category</th>
+                  <th className="px-3 py-3 md:px-6 font-medium text-right">Amount (₹)</th>
+                  <th className="px-3 py-3 md:px-6 font-medium hidden md:table-cell">Date</th>
+                  <th className="px-3 py-3 md:px-6 font-medium text-center">Status</th>
+                  <th className="px-3 py-3 md:px-6 font-medium text-center">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-200/60 dark:divide-white/8">
+                {filteredExpenses.map((exp) => (
+                  <tr
+                    key={exp.id}
+                    className="hover:bg-zinc-50/70 dark:hover:bg-white/[0.03] transition-colors"
+                  >
+                    <td className="px-3 py-3 md:px-6">
+                      <div className="font-semibold text-xs md:text-sm text-zinc-950 dark:text-zinc-50 truncate max-w-[95px] md:max-w-none">
+                        {exp.emp_name}
+                      </div>
+                      <div className="font-mono text-[10px] text-zinc-400 hidden sm:block">
+                        Emp ID: {exp.emp_code} | #{exp.id.toString(16).toUpperCase()}
+                      </div>
+                    </td>
+                    <td className="px-3 py-3 md:px-6 hidden sm:table-cell text-xs md:text-sm text-zinc-700 dark:text-zinc-300">
+                      <div className="flex items-center">
+                        <MapPin className="w-3.5 h-3.5 mr-1.5 text-zinc-400 shrink-0" />
+                        <span className="truncate">{exp.state || 'N/A'}</span>
+                      </div>
+                    </td>
+                    <td className="px-3 py-3 md:px-6 text-xs md:text-sm font-medium text-zinc-700 dark:text-zinc-300">
+                      {exp.category}
+                    </td>
+                    <td className="px-3 py-3 md:px-6 text-right font-mono font-semibold text-xs md:text-sm text-zinc-950 dark:text-zinc-50">
+                      {parseFloat(exp.amount).toFixed(2)}
+                    </td>
+                    <td className="px-3 py-3 md:px-6 font-mono text-xs text-zinc-500 dark:text-zinc-400 hidden md:table-cell">
+                      {new Date(exp.expense_date).toLocaleDateString('en-GB')}
+                    </td>
+                    <td className="px-3 py-3 md:px-6 text-center">
+                      <StatusBadge status={exp.status || 'PENDING'} />
+                    </td>
+                    <td className="px-3 py-3 md:px-6 text-center">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        icon={<Eye className="w-3.5 h-3.5" />}
+                        label="View"
+                        onClick={() => setSelectedExpense(exp)}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+
+      {/* View / Process Dialog */}
+      <AppModal
+        isOpen={!!selectedExpense}
+        onClose={() => setSelectedExpense(null)}
+        title="Expense Details"
+        width={520}
+        footer={
+          selectedExpense && (
+            <div className="flex flex-col sm:flex-row gap-2.5 w-full">
+              {(!selectedExpense.status || selectedExpense.status === 'PENDING') && (
+                <>
+                  <Button
+                    variant="primary"
+                    width="100%"
+                    icon={<CheckCircle className="w-4 h-4" />}
+                    label="Approve"
+                    onClick={() => handleUpdateStatus(selectedExpense.id, 'APPROVED')}
+                  />
+                  <Button
+                    variant="secondary"
+                    width="100%"
+                    icon={<XCircle className="w-4 h-4" />}
+                    label="Reject"
+                    onClick={() => handleUpdateStatus(selectedExpense.id, 'REJECTED')}
+                  />
+                </>
+              )}
+              <Button
+                variant="destructive"
+                width="100%"
+                icon={<Trash2 className="w-4 h-4" />}
+                label="Delete"
+                onClick={() => handleDeleteExpense(selectedExpense.id)}
+              />
+            </div>
+          )
+        }
+      >
+        {selectedExpense && (
+          <div className="space-y-5">
+            <div className="flex justify-between items-start gap-4">
+              <div>
+                <h3 className="font-display font-bold text-lg text-zinc-950 dark:text-zinc-50">
+                  {selectedExpense.emp_name}
+                </h3>
+                <p className="font-mono text-xs text-zinc-500 dark:text-zinc-400">
+                  Emp ID: {selectedExpense.emp_code} | #{selectedExpense.id.toString(16).toUpperCase()}
+                </p>
+              </div>
+              <div className="text-right space-y-1">
+                <p className="font-display text-2xl font-bold text-zinc-950 dark:text-zinc-50 flex items-center justify-end">
+                  <IndianRupee className="w-4 h-4 mr-0.5" />
+                  {parseFloat(selectedExpense.amount).toFixed(2)}
+                </p>
+                <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                  {selectedExpense.category}
+                </p>
+                <StatusBadge status={selectedExpense.status || 'PENDING'} />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-zinc-50 dark:bg-white/[0.03] p-4 rounded-xl border border-zinc-200/70 dark:border-white/10">
+              <div>
+                <p className="font-mono text-[10px] font-semibold text-zinc-400 uppercase tracking-wider mb-1">
+                  State / Site
+                </p>
+                <p className="text-sm font-medium text-zinc-800 dark:text-zinc-200 flex items-center">
+                  <MapPin className="w-4 h-4 mr-1.5 text-zinc-400" />
+                  {selectedExpense.state || 'N/A'}
+                </p>
+              </div>
+              <div>
+                <p className="font-mono text-[10px] font-semibold text-zinc-400 uppercase tracking-wider mb-1">
+                  Date
+                </p>
+                <p className="font-mono text-sm font-medium text-zinc-800 dark:text-zinc-200">
+                  {new Date(selectedExpense.expense_date).toLocaleDateString('en-GB')}
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <p className="font-mono text-[10px] font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">
+                Description
+              </p>
+              <p className="text-sm text-zinc-700 dark:text-zinc-300 bg-zinc-50 dark:bg-white/[0.03] border border-zinc-200/70 dark:border-white/10 p-3 rounded-xl min-h-[56px]">
+                {selectedExpense.description || (
+                  <span className="text-zinc-400 italic">No description provided</span>
+                )}
+              </p>
+            </div>
+
+            <div>
+              <p className="font-mono text-[10px] font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">
+                Receipt / Bill Photo
+              </p>
+              {selectedExpense.receipt_photo ? (
+                <div
+                  className="relative border border-zinc-200 dark:border-white/10 rounded-xl overflow-hidden bg-zinc-100 dark:bg-black/40 flex justify-center cursor-pointer hover:opacity-90 transition-opacity"
+                  onClick={() =>
+                    setViewingPhoto(
+                      `${api.defaults.baseURL.replace(/\/api$/, '')}/uploads/expenses/${selectedExpense.receipt_photo}`
+                    )
+                  }
+                >
+                  <img
+                    src={`${api.defaults.baseURL.replace(/\/api$/, '')}/uploads/expenses/${selectedExpense.receipt_photo}`}
+                    alt="Receipt"
+                    className="max-h-60 object-contain"
+                  />
+                </div>
+              ) : (
+                <div className="bg-zinc-50 dark:bg-white/[0.02] border border-dashed border-zinc-200 dark:border-white/10 p-5 rounded-xl text-center text-sm text-zinc-400">
+                  No receipt attached
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </AppModal>
+
+      {/* Photo Viewer Dialog */}
+      <AppModal
+        isOpen={!!viewingPhoto}
+        onClose={() => setViewingPhoto(null)}
+        title="Receipt Preview"
+        width={680}
+        purpose="info"
+      >
+        {viewingPhoto && (
+          <div className="flex justify-center bg-black/5 dark:bg-black/40 rounded-xl p-2">
+            <img
+              src={viewingPhoto}
+              alt="Enlarged Receipt"
+              className="max-w-full max-h-[70vh] object-contain rounded-lg"
+            />
+          </div>
+        )}
+      </AppModal>
+    </div>
+  );
 };
 
 export default AdminExpenses;

@@ -1,4 +1,10 @@
 import React, { useState, useEffect } from 'react';
+import { Button } from '@astryxdesign/core/Button';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { Selector } from '@astryxdesign/core/Selector';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { TextArea } from '@astryxdesign/core/TextArea';
+import { AppModal, LoadingView, PageHeader } from '../../components/ui/AstryxUI';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { Trash2, Plus, Save, ArrowLeft, Printer } from 'lucide-react';
 import api from '../../utils/api';
@@ -300,11 +306,7 @@ const SecurityFormEdit = () => {
     };
 
     if (loading) {
-        return (
-            <div className="flex justify-center items-center h-64">
-                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-500"></div>
-            </div>
-        );
+        return <LoadingView label="Loading security checklist..." />;
     }
 
     // Helper to render a Section Box
@@ -376,110 +378,132 @@ const SecurityFormEdit = () => {
             : title;
 
         return (
-            <div className={`rounded-xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/3 overflow-hidden print:border-[1.5px] print:border-black print:rounded print:shadow-none print:break-inside-avoid ${config.status === 'MERGED' ? 'print:hidden' : ''}`}>
-                <div className="bg-gray-50 dark:bg-gray-800/50 px-4 py-2 border-b border-gray-200 dark:border-gray-800 font-semibold text-gray-800 dark:text-white/90 text-sm tracking-wide flex justify-between items-center print:py-0.5 print:px-1.5 print:text-[11px] print:font-bold print:uppercase print:border-b-[1px] print:border-black print:bg-gray-100 print:!text-black">
+            <div className={`rounded-2xl border border-zinc-200/85 bg-white shadow-card dark:border-white/10 dark:bg-[#121216] overflow-hidden print:border-[1.5px] print:border-black print:rounded print:shadow-none print:break-inside-avoid ${config.status === 'MERGED' ? 'print:hidden' : ''}`}>
+                <div className="bg-zinc-50/80 dark:bg-white/[0.03] px-4 py-2.5 border-b border-zinc-200/80 dark:border-white/10 font-display font-semibold text-zinc-900 dark:text-zinc-100 text-sm tracking-wide flex flex-wrap justify-between items-center gap-2 print:py-0.5 print:px-1.5 print:text-[11px] print:font-bold print:uppercase print:border-b-[1px] print:border-black print:bg-gray-100 print:!text-black">
                     <span>
-                        {displayTitle} 
-                        {config.status === 'NOT_AVAILABLE' && <span className="text-black dark:text-white print:!text-black ml-2">(Not Available)</span>}
-                        {config.status === 'MERGED' && <span className="text-brand-500 ml-2">(Merged {config.mergedWith ? `with ${config.mergedWith}` : ''})</span>}
+                        {displayTitle}
+                        {config.status === 'NOT_AVAILABLE' && <span className="text-zinc-900 dark:text-zinc-100 print:!text-black ml-2">(Not Available)</span>}
+                        {config.status === 'MERGED' && <span className="text-[#3E0F8D] dark:text-[#9564DD] ml-2">(Merged {config.mergedWith ? `with ${config.mergedWith}` : ''})</span>}
                     </span>
-                    <div className="flex space-x-2 print:hidden">
-                        <select 
-                            value={config.status || 'AVAILABLE'}
-                            onChange={(e) => handleSectionConfigChange('status', e.target.value)}
-                            className="text-xs px-2 py-1 border-gray-300 rounded focus:ring-brand-500 focus:border-brand-500 dark:bg-gray-900 dark:border-gray-700 font-normal outline-none"
-                        >
-                            <option value="AVAILABLE">Available</option>
-                            <option value="NOT_AVAILABLE">Not Available (N/A)</option>
-                            <option value="MERGED">Merged</option>
-                        </select>
+                    <div className="flex flex-wrap items-center gap-2 print:hidden">
+                        <div className="w-40">
+                            <Selector
+                                label={`${title} section status`}
+                                isLabelHidden
+                                size="sm"
+                                width="100%"
+                                value={config.status || 'AVAILABLE'}
+                                onChange={(val) => handleSectionConfigChange('status', val || 'AVAILABLE')}
+                                options={[
+                                    { value: 'AVAILABLE', label: 'Available' },
+                                    { value: 'NOT_AVAILABLE', label: 'Not Available (N/A)' },
+                                    { value: 'MERGED', label: 'Merged' },
+                                ]}
+                            />
+                        </div>
                         {config.status === 'MERGED' && (
-                            <select 
-                                value={config.mergedWith || ''}
-                                onChange={(e) => handleSectionConfigChange('mergedWith', e.target.value)}
-                                className="text-xs px-2 py-1 border-gray-300 rounded focus:ring-brand-500 focus:border-brand-500 dark:bg-gray-900 dark:border-gray-700 font-normal outline-none"
-                            >
-                                <option value="">Merge with...</option>
-                                {Object.keys(FIXED_SECTIONS).filter(s => s !== title).map(s => (
-                                    <option key={s} value={s}>{s}</option>
-                                ))}
-                            </select>
+                            <div className="w-40">
+                                <Selector
+                                    label={`Merge ${title} with`}
+                                    isLabelHidden
+                                    size="sm"
+                                    width="100%"
+                                    value={config.mergedWith || ''}
+                                    onChange={(val) => handleSectionConfigChange('mergedWith', val)}
+                                    options={[
+                                        { value: '', label: 'Merge with...' },
+                                        ...Object.keys(FIXED_SECTIONS)
+                                            .filter((s) => s !== title)
+                                            .map((s) => ({ value: s, label: s })),
+                                    ]}
+                                />
+                            </div>
                         )}
                     </div>
                 </div>
-                
+
                 {(!config.status || config.status === 'AVAILABLE') ? (
-                    <div className="p-3 grid grid-cols-2 gap-2 print:p-1 print:flex print:flex-col print:space-y-[1px] print:gap-0">
-                    {items.map((item, idx) => (
-                        <div key={idx} className="flex flex-col justify-between bg-gray-50 dark:bg-gray-800/40 p-2.5 rounded-lg border border-gray-200 dark:border-gray-700 text-sm print:flex-row print:!bg-gray-200 print:!border-none print:px-1 print:py-[1px] print:text-[11px] print:leading-tight print:!rounded-[2px] print:items-center">
-                            <span className="text-gray-700 dark:text-gray-200 font-semibold text-xs mb-2 line-clamp-2 print:text-[11px] print:font-bold print:!text-black print:mb-0 print:line-clamp-none print:px-1" title={item.equipment_name}>{item.equipment_name}</span>
-                            <div className="flex items-center justify-between shrink-0 print:justify-end print:space-x-1">
-                                <span className="text-gray-400 text-[10px] uppercase font-bold print:hidden">Qty</span>
-                                <div className="flex items-center space-x-1">
-                                    <input 
-                                        type="number" 
-                                        min="0"
-                                        value={item.quantity === 0 ? '' : item.quantity}
-                                        onChange={(e) => handleQtyInputAndNext(e, (val) => handleSectionQtyChange(title, item.equipment_name, val))}
-                                        placeholder="0"
-                                        className="qty-input w-full max-w-[3.5rem] h-8 text-center rounded border border-gray-300 bg-white text-sm font-bold text-gray-800 outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90 print:w-6 print:h-4 print:text-[11px] print:font-bold print:!text-black print:border-none print:p-0 print:text-center print:!bg-white print:!rounded-[2px] print:shadow-sm"
-                                    />
-                                    <button 
-                                        onClick={() => handleRemoveFromFixed(item.equipment_name)}
-                                        className="text-gray-400 hover:text-error-500 transition-colors p-1 print:hidden"
-                                    >
-                                        <Trash2 className="w-4 h-4" />
-                                    </button>
+                    <div className="p-3 grid grid-cols-2 gap-2.5 print:p-1 print:flex print:flex-col print:space-y-[1px] print:gap-0">
+                        {items.map((item, idx) => (
+                            <div key={idx} className="flex flex-col justify-between bg-zinc-50/70 dark:bg-white/[0.03] p-2.5 rounded-xl border border-zinc-200/75 dark:border-white/10 text-sm print:flex-row print:!bg-gray-200 print:!border-none print:px-1 print:py-[1px] print:text-[11px] print:leading-tight print:!rounded-[2px] print:items-center">
+                                <span className="text-zinc-800 dark:text-zinc-200 font-semibold text-xs mb-2 line-clamp-2 print:text-[11px] print:font-bold print:!text-black print:mb-0 print:line-clamp-none print:px-1" title={item.equipment_name}>{item.equipment_name}</span>
+                                <div className="flex items-center justify-between shrink-0 print:justify-end print:space-x-1">
+                                    <span className="text-zinc-400 font-mono text-[10px] uppercase font-bold print:hidden">Qty</span>
+                                    <div className="flex items-center space-x-1">
+                                        <input
+                                            type="number"
+                                            min="0"
+                                            value={item.quantity === 0 ? '' : item.quantity}
+                                            onChange={(e) => handleQtyInputAndNext(e, (val) => handleSectionQtyChange(title, item.equipment_name, val))}
+                                            placeholder="0"
+                                            className="qty-input w-full max-w-[3.5rem] h-8 text-center rounded-lg border border-zinc-300 bg-white font-mono text-sm font-bold text-zinc-900 outline-none focus:border-zinc-900 dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:border-white/40 print:w-6 print:h-4 print:text-[11px] print:font-bold print:!text-black print:border-none print:p-0 print:text-center print:!bg-white print:!rounded-[2px] print:shadow-sm"
+                                        />
+                                        <span className="print:hidden">
+                                            <IconButton
+                                                variant="ghost"
+                                                size="sm"
+                                                label={`Remove ${item.equipment_name}`}
+                                                icon={<Trash2 className="w-3.5 h-3.5 text-zinc-400 hover:text-red-500" />}
+                                                onClick={() => handleRemoveFromFixed(item.equipment_name)}
+                                            />
+                                        </span>
+                                    </div>
                                 </div>
                             </div>
-                        </div>
-                    ))}
-                    
-                    {/* Add New Item UI - Hidden in Print */}
-                    <div className="col-span-2 mt-1 pt-3 border-t border-gray-100 dark:border-gray-800 flex flex-col gap-1 print:hidden">
-                        <div className="flex flex-col sm:flex-row gap-2">
-                            <select 
-                                value={addState.selectedEq}
-                                onChange={e => setFixedAddState(prev => ({ ...prev, [title]: { ...addState, selectedEq: e.target.value } }))}
-                                className="flex-1 rounded-lg border border-gray-300 bg-transparent px-2 py-1.5 text-xs text-gray-800 outline-none focus:border-brand-500 dark:border-gray-700 dark:text-white/90 dark:bg-gray-900"
-                            >
-                                <option value="">Add Equipment...</option>
-                                {equipmentMaster.map(eq => (
-                                    <option key={eq.id} value={eq.id}>{eq.name}</option>
-                                ))}
-                            </select>
-                            <div className="flex items-center space-x-2">
-                                <input 
-                                    type="number" 
-                                    min="0" 
-                                    placeholder="Qty"
-                                    value={addState.qty === 0 ? '' : addState.qty}
-                                    onChange={e => setFixedAddState(prev => ({ ...prev, [title]: { ...addState, qty: e.target.value } }))}
-                                    className="w-14 rounded-lg border border-gray-300 bg-transparent px-1 py-1.5 text-center text-xs text-gray-800 outline-none focus:border-brand-500 dark:border-gray-700 dark:text-white/90"
+                        ))}
+
+                        {/* Add New Item UI - Hidden in Print */}
+                        <div className="col-span-2 mt-1 pt-3 border-t border-zinc-200/70 dark:border-white/10 flex flex-col gap-1.5 print:hidden">
+                            <div className="flex flex-col sm:flex-row gap-2">
+                                <div className="flex-1 min-w-0">
+                                    <Selector
+                                        label={`Add equipment to ${title}`}
+                                        isLabelHidden
+                                        size="sm"
+                                        width="100%"
+                                        hasSearch
+                                        placeholder="Add Equipment..."
+                                        value={addState.selectedEq ? String(addState.selectedEq) : ''}
+                                        onChange={(val) => setFixedAddState((prev) => ({ ...prev, [title]: { ...addState, selectedEq: val } }))}
+                                        options={[
+                                            { value: '', label: 'Add Equipment...' },
+                                            ...equipmentMaster.map((eq) => ({ value: String(eq.id), label: eq.name })),
+                                        ]}
+                                    />
+                                </div>
+                                <div className="flex items-center space-x-2">
+                                    <input
+                                        type="number"
+                                        min="0"
+                                        placeholder="Qty"
+                                        value={addState.qty === 0 ? '' : addState.qty}
+                                        onChange={(e) => setFixedAddState((prev) => ({ ...prev, [title]: { ...addState, qty: e.target.value } }))}
+                                        className="w-16 h-8 rounded-lg border border-zinc-200 dark:border-white/15 bg-zinc-50 dark:bg-zinc-900 px-1 font-mono text-center text-xs font-bold text-zinc-900 dark:text-zinc-100 outline-none focus:border-zinc-900 dark:focus:border-white/40"
+                                    />
+                                    <IconButton
+                                        variant="secondary"
+                                        size="sm"
+                                        label="Add Item"
+                                        tooltip="Add Item"
+                                        icon={<Plus className="w-4 h-4" />}
+                                        onClick={handleAddToFixed}
+                                    />
+                                </div>
+                            </div>
+                            <div className="self-start">
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    label="+ Create custom item"
+                                    onClick={() => setShowCustomModal(true)}
                                 />
-                                <button 
-                                    type="button"
-                                    onClick={handleAddToFixed}
-                                    className="inline-flex items-center justify-center rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 p-1.5 text-gray-700 dark:text-gray-300 hover:bg-brand-50 dark:hover:bg-brand-900/30 transition-colors shrink-0"
-                                    title="Add Item"
-                                >
-                                    <Plus className="w-4 h-4" />
-                                </button>
                             </div>
                         </div>
-                        <button 
-                            type="button" 
-                            onClick={() => setShowCustomModal(true)}
-                            className="text-[10px] text-brand-500 hover:text-brand-600 dark:text-brand-400 dark:hover:text-brand-300 self-start font-medium transition-colors"
-                        >
-                            + Create custom item
-                        </button>
                     </div>
-                </div>
                 ) : (
-                    <div className="p-4 text-center text-sm text-black dark:text-white bg-gray-50/50 dark:bg-gray-900/50 print:hidden border-t border-dashed border-gray-200 dark:border-gray-700 font-medium">
-                        {config.status === 'NOT_AVAILABLE' 
-                            ? "This section has been marked as Not Available (N/A)."
+                    <div className="p-4 text-center text-sm text-zinc-800 dark:text-zinc-200 bg-zinc-50/60 dark:bg-white/[0.02] print:hidden border-t border-dashed border-zinc-200 dark:border-white/10 font-medium">
+                        {config.status === 'NOT_AVAILABLE'
+                            ? 'This section has been marked as Not Available (N/A).'
                             : `This section is merged into ${config.mergedWith || 'another section'}.`}
                     </div>
                 )}
@@ -495,71 +519,81 @@ const SecurityFormEdit = () => {
         const setQty = type === 'req' ? setReqQty : setInstQty;
 
         return (
-            <div className={`rounded-xl border border-brand-200 bg-white dark:border-brand-900/30 dark:bg-white/3 overflow-hidden shadow-sm print:border-[1.5px] print:border-black print:rounded print:shadow-none print:break-inside-avoid ${list.length === 0 ? 'print:hidden' : ''}`}>
-                <div className="bg-brand-50 dark:bg-brand-500/10 px-4 py-3 border-b border-brand-100 dark:border-brand-900/30 print:py-0.5 print:px-1.5 print:border-b-[1px] print:border-black print:bg-gray-100">
-                    <h3 className="font-bold text-brand-700 dark:text-brand-400 print:!text-black print:text-[11px] print:uppercase">{title}</h3>
+            <div className={`rounded-2xl border border-zinc-200/85 bg-white shadow-card dark:border-white/10 dark:bg-[#121216] overflow-hidden print:border-[1.5px] print:border-black print:rounded print:shadow-none print:break-inside-avoid ${list.length === 0 ? 'print:hidden' : ''}`}>
+                <div className="bg-zinc-50/80 dark:bg-white/[0.03] px-4 py-3 border-b border-zinc-200/80 dark:border-white/10 print:py-0.5 print:px-1.5 print:border-b-[1px] print:border-black print:bg-gray-100">
+                    <h3 className="font-display font-bold text-[#3E0F8D] dark:text-[#9564DD] print:!text-black print:text-[11px] print:uppercase">{title}</h3>
                 </div>
                 <div className="p-4 space-y-4 print:p-1 print:space-y-[1px]">
                     <div className="flex flex-col gap-2 print:hidden">
                         <div className="flex flex-col sm:flex-row gap-2">
-                            <select 
-                                value={selectedEq}
-                                onChange={e => setSelectedEq(e.target.value)}
-                                className="flex-1 rounded-lg border border-gray-300 bg-transparent px-3 py-2 text-sm text-gray-800 outline-none focus:border-brand-500 dark:border-gray-700 dark:text-white/90 dark:bg-gray-900"
-                            >
-                                <option value="">Select Equipment ▼</option>
-                                {equipmentMaster.map(eq => (
-                                    <option key={eq.id} value={eq.id}>{eq.name}</option>
-                                ))}
-                            </select>
+                            <div className="flex-1 min-w-0">
+                                <Selector
+                                    label={`Select equipment for ${title}`}
+                                    isLabelHidden
+                                    size="md"
+                                    width="100%"
+                                    hasSearch
+                                    placeholder="Select Equipment..."
+                                    value={selectedEq ? String(selectedEq) : ''}
+                                    onChange={(val) => setSelectedEq(val)}
+                                    options={[
+                                        { value: '', label: 'Select Equipment...' },
+                                        ...equipmentMaster.map((eq) => ({ value: String(eq.id), label: eq.name })),
+                                    ]}
+                                />
+                            </div>
                             <div className="flex items-center space-x-2">
-                                <input 
-                                    type="number" 
-                                    min="0" 
+                                <input
+                                    type="number"
+                                    min="0"
                                     placeholder="Qty"
                                     value={qty === 0 ? '' : qty}
-                                    onChange={e => setQty(e.target.value)}
-                                    className="w-16 rounded-lg border border-gray-300 bg-transparent px-2 py-2 text-center text-sm text-gray-800 outline-none focus:border-brand-500 dark:border-gray-700 dark:text-white/90"
+                                    onChange={(e) => setQty(e.target.value)}
+                                    className="w-16 h-9 rounded-lg border border-zinc-200 dark:border-white/15 bg-zinc-50 dark:bg-zinc-900 px-2 font-mono text-center text-sm font-bold text-zinc-900 dark:text-zinc-100 outline-none focus:border-zinc-900 dark:focus:border-white/40"
                                 />
-                                <button 
-                                    type="button"
+                                <IconButton
+                                    variant="primary"
+                                    size="md"
+                                    label={`Add to ${title}`}
+                                    icon={<Plus className="w-4 h-4" />}
                                     onClick={() => handleAddDynamic(type)}
-                                    className="inline-flex items-center justify-center rounded-lg bg-brand-500 p-2 text-white hover:bg-brand-600 transition-colors shrink-0"
-                                >
-                                    <Plus className="w-5 h-5" />
-                                </button>
+                                />
                             </div>
                         </div>
-                        <button 
-                            type="button" 
-                            onClick={() => setShowCustomModal(true)}
-                            className="text-xs text-brand-500 hover:text-brand-600 dark:text-brand-400 dark:hover:text-brand-300 self-start mt-1 font-medium transition-colors"
-                        >
-                            + Can't find it? Create custom item
-                        </button>
+                        <div className="self-start">
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                label="+ Can't find it? Create custom item"
+                                onClick={() => setShowCustomModal(true)}
+                            />
+                        </div>
                     </div>
-                    
+
                     {list.length > 0 && (
-                        <div className="grid grid-cols-2 gap-2 mt-4 pt-4 border-t border-gray-100 dark:border-gray-800 print:mt-0 print:pt-0 print:border-none print:flex print:flex-col print:space-y-[1px] print:gap-0">
+                        <div className="grid grid-cols-2 gap-2.5 mt-4 pt-4 border-t border-zinc-200/70 dark:border-white/10 print:mt-0 print:pt-0 print:border-none print:flex print:flex-col print:space-y-[1px] print:gap-0">
                             {list.map((item, idx) => (
-                                <div key={idx} className="flex flex-col justify-between bg-gray-50 dark:bg-gray-800/40 p-2.5 rounded-lg border border-gray-200 dark:border-gray-700 text-sm print:flex-row print:!bg-gray-200 print:!border-none print:px-1 print:py-[1px] print:text-[11px] print:leading-tight print:!rounded-[2px] print:items-center">
-                                    <span className="text-gray-700 dark:text-gray-200 font-semibold text-xs mb-2 line-clamp-2 print:text-[11px] print:font-bold print:!text-black print:mb-0 print:line-clamp-none print:px-1">{item.equipment_name}</span>
+                                <div key={idx} className="flex flex-col justify-between bg-zinc-50/70 dark:bg-white/[0.03] p-2.5 rounded-xl border border-zinc-200/75 dark:border-white/10 text-sm print:flex-row print:!bg-gray-200 print:!border-none print:px-1 print:py-[1px] print:text-[11px] print:leading-tight print:!rounded-[2px] print:items-center">
+                                    <span className="text-zinc-800 dark:text-zinc-200 font-semibold text-xs mb-2 line-clamp-2 print:text-[11px] print:font-bold print:!text-black print:mb-0 print:line-clamp-none print:px-1">{item.equipment_name}</span>
                                     <div className="flex items-center justify-between shrink-0 print:justify-end print:space-x-1">
-                                        <span className="text-gray-400 text-[10px] uppercase font-bold print:hidden">Qty</span>
+                                        <span className="text-zinc-400 font-mono text-[10px] uppercase font-bold print:hidden">Qty</span>
                                         <div className="flex items-center space-x-1">
-                                            <input 
-                                                type="number" 
+                                            <input
+                                                type="number"
                                                 min="0"
                                                 value={item.quantity === 0 ? '' : item.quantity}
                                                 onChange={(e) => handleQtyInputAndNext(e, (val) => handleDynamicQtyChange(type, item.equipment_id, val))}
-                                                className="qty-input w-full max-w-[3.5rem] h-8 text-center rounded border border-gray-300 bg-white text-sm font-bold text-gray-800 outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90 print:w-6 print:h-4 print:text-[11px] print:font-bold print:!text-black print:border-none print:p-0 print:text-center print:!bg-white print:!rounded-[2px] print:shadow-sm"
+                                                className="qty-input w-full max-w-[3.5rem] h-8 text-center rounded-lg border border-zinc-300 bg-white font-mono text-sm font-bold text-zinc-900 outline-none focus:border-zinc-900 dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:border-white/40 print:w-6 print:h-4 print:text-[11px] print:font-bold print:!text-black print:border-none print:p-0 print:text-center print:!bg-white print:!rounded-[2px] print:shadow-sm"
                                             />
-                                            <button 
-                                                onClick={() => handleRemoveDynamic(type, item.equipment_id)}
-                                                className="text-gray-400 hover:text-error-500 transition-colors p-1 print:hidden"
-                                            >
-                                                <Trash2 className="w-4 h-4" />
-                                            </button>
+                                            <span className="print:hidden">
+                                                <IconButton
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    label={`Remove ${item.equipment_name}`}
+                                                    icon={<Trash2 className="w-3.5 h-3.5 text-zinc-400 hover:text-red-500" />}
+                                                    onClick={() => handleRemoveDynamic(type, item.equipment_id)}
+                                                />
+                                            </span>
                                         </div>
                                     </div>
                                 </div>
@@ -567,7 +601,7 @@ const SecurityFormEdit = () => {
                         </div>
                     )}
                     {list.length === 0 && (
-                        <p className="text-sm text-gray-400 text-center italic py-2 print:hidden">No items added yet</p>
+                        <p className="text-xs font-mono text-zinc-400 text-center italic py-2 print:hidden">No items added yet</p>
                     )}
                 </div>
             </div>
@@ -625,24 +659,32 @@ const SecurityFormEdit = () => {
 
     return (
         <div id="printable-security-form" className="space-y-6 pb-24">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-6 gap-4 print:hidden">
-                <div className="flex items-center space-x-4">
-                    <button onClick={() => navigate(`${basePath}/security-requirements`)} className="p-2 rounded-lg border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 transition-colors">
-                        <ArrowLeft className="w-5 h-5" />
-                    </button>
-                    <h1 className="text-2xl font-bold text-gray-800 dark:text-white/90">
-                        {isEdit ? 'Edit Security Requirement' : 'New Security Requirement'}
-                    </h1>
-                </div>
-                {isEdit && (
-                    <button 
-                        onClick={() => window.print()} 
-                        className="inline-flex items-center justify-center gap-2 rounded-lg border border-brand-500 text-brand-600 px-4 py-2 text-theme-sm font-medium hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-500/10 transition-colors bg-white dark:bg-transparent"
-                    >
-                        <Printer className="w-5 h-5" />
-                        <span>Download PDF</span>
-                    </button>
-                )}
+            <div className="print:hidden">
+                <PageHeader
+                    eyebrow="Security Checklist"
+                    title={isEdit ? 'Edit Security Requirement' : 'New Security Requirement'}
+                    subtitle="Record zone equipment inventory, faults, and requirements for PDF print handover."
+                    actions={
+                        <div className="flex items-center gap-2.5">
+                            <IconButton
+                                variant="secondary"
+                                size="md"
+                                label="Back to checklist directory"
+                                icon={<ArrowLeft className="w-4 h-4" />}
+                                onClick={() => navigate(`${basePath}/security-requirements`)}
+                            />
+                            {isEdit && (
+                                <Button
+                                    variant="secondary"
+                                    size="md"
+                                    label="Download PDF"
+                                    icon={<Printer className="w-4 h-4" />}
+                                    onClick={() => window.print()}
+                                />
+                            )}
+                        </div>
+                    }
+                />
             </div>
 
             {/* Print Only Heading */}
@@ -651,40 +693,50 @@ const SecurityFormEdit = () => {
             </h1>
 
             {/* Top Branch Info */}
-            <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-white/3 print:p-2 print:border-[1.5px] print:border-black print:!rounded-sm print:shadow-none print:!bg-white print:break-inside-avoid print:!text-black">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 print:grid-cols-3 print:gap-2">
+            <div className="rounded-2xl border border-zinc-200/85 bg-white p-5 shadow-card dark:border-white/10 dark:bg-[#121216] print:p-2 print:border-[1.5px] print:border-black print:!rounded-sm print:shadow-none print:!bg-white print:break-inside-avoid print:!text-black">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 print:hidden">
+                    <TextInput
+                        label="Branch Code"
+                        size="lg"
+                        width="100%"
+                        value={formData.branch_code}
+                        onChange={(val) => setFormData({ ...formData, branch_code: val })}
+                        placeholder="Enter Branch Code"
+                    />
+                    <TextArea
+                        label="Address"
+                        rows={2}
+                        width="100%"
+                        value={formData.address}
+                        onChange={(val) => setFormData({ ...formData, address: val })}
+                        placeholder="Enter Full Address"
+                    />
+                    <Selector
+                        label="State"
+                        size="lg"
+                        width="100%"
+                        hasSearch
+                        placeholder="Select State"
+                        value={formData.state || ''}
+                        onChange={(val) => setFormData({ ...formData, state: val })}
+                        options={[
+                            { value: '', label: 'Select State' },
+                            ...Object.keys(holidays2026).map((st) => ({ value: st, label: st })),
+                        ]}
+                    />
+                </div>
+                <div className="hidden print:grid print:grid-cols-3 print:gap-2">
                     <div className="print:flex print:items-center print:border-b-[1px] print:border-gray-300 print:pb-1.5">
-                        <label className="mb-1 block text-sm font-semibold text-gray-700 dark:text-gray-300 uppercase tracking-wider print:text-[13px] print:font-bold print:!text-black print:mb-0 print:w-28">Branch Code:</label>
-                        <input 
-                            type="text" 
-                            value={formData.branch_code}
-                            onChange={e => setFormData({...formData, branch_code: e.target.value})}
-                            className="w-full rounded-lg border border-gray-300 bg-gray-50 px-4 py-2 font-mono text-theme-sm text-gray-800 outline-none focus:border-brand-500 focus:bg-white dark:border-gray-700 dark:bg-gray-900/50 dark:text-white/90 print:!bg-transparent print:!border-none print:!rounded-none print:!px-0 print:!py-0 print:text-[13px] print:!text-black print:font-bold print:flex-1"
-                            placeholder="Enter Branch Code"
-                        />
+                        <span className="print:text-[13px] print:font-bold print:!text-black print:w-28 uppercase">Branch Code:</span>
+                        <span className="font-mono print:text-[13px] print:!text-black print:font-bold print:flex-1">{formData.branch_code || '-'}</span>
                     </div>
                     <div className="print:flex print:items-start print:pt-1">
-                        <label className="mb-1 block text-sm font-semibold text-gray-700 dark:text-gray-300 uppercase tracking-wider print:text-[13px] print:font-bold print:!text-black print:mb-0 print:w-28 print:pt-0">Address:</label>
-                        <textarea 
-                            value={formData.address}
-                            onChange={e => setFormData({...formData, address: e.target.value})}
-                            rows="2"
-                            className="w-full rounded-lg border border-gray-300 bg-gray-50 px-4 py-2 text-theme-sm text-gray-800 outline-none focus:border-brand-500 focus:bg-white dark:border-gray-700 dark:bg-gray-900/50 dark:text-white/90 print:!bg-transparent print:!border-none print:!rounded-none print:!px-0 print:!py-0 print:text-[13px] print:!text-black print:font-bold print:resize-none print:flex-1"
-                            placeholder="Enter Full Address"
-                        />
+                        <span className="print:text-[13px] print:font-bold print:!text-black print:w-28 uppercase">Address:</span>
+                        <span className="print:text-[13px] print:!text-black print:font-bold print:flex-1">{formData.address || '-'}</span>
                     </div>
                     <div className="print:flex print:items-start print:pt-1">
-                        <label className="mb-1 block text-sm font-semibold text-gray-700 dark:text-gray-300 uppercase tracking-wider print:text-[13px] print:font-bold print:!text-black print:mb-0 print:w-28 print:pt-0">State:</label>
-                        <select 
-                            value={formData.state}
-                            onChange={e => setFormData({...formData, state: e.target.value})}
-                            className="w-full rounded-lg border border-gray-300 bg-gray-50 px-4 py-2 text-theme-sm text-gray-800 outline-none focus:border-brand-500 focus:bg-white dark:border-gray-700 dark:bg-gray-900/50 dark:text-white/90 print:!bg-transparent print:!border-none print:!rounded-none print:!px-0 print:!py-0 print:text-[13px] print:!text-black print:font-bold print:flex-1 appearance-none"
-                        >
-                            <option value="">Select State</option>
-                            {Object.keys(holidays2026).map(st => (
-                                <option key={st} value={st}>{st}</option>
-                            ))}
-                        </select>
+                        <span className="print:text-[13px] print:font-bold print:!text-black print:w-28 uppercase">State:</span>
+                        <span className="print:text-[13px] print:!text-black print:font-bold print:flex-1">{formData.state || '-'}</span>
                     </div>
                 </div>
             </div>
@@ -717,74 +769,74 @@ const SecurityFormEdit = () => {
 
             {/* Summary Card - Forced to Page 2 on Print */}
             <div className="mt-8 print:break-before-page print:mt-0" style={{ pageBreakBefore: 'always', breakBefore: 'page' }}>
-                <div className="rounded-xl border border-gray-200 bg-gray-50 p-6 shadow-sm dark:border-gray-800 dark:bg-gray-800/30 print:border-2 print:border-gray-800 print:bg-white print:p-6 print:rounded-xl">
-                    <h4 className="text-base font-bold text-gray-800 dark:text-gray-200 mb-4 uppercase tracking-wider border-b border-gray-200 dark:border-gray-700 pb-2 print:text-2xl print:text-black print:font-extrabold print:border-b-4 print:border-black print:mb-8 print:pb-4">Summary / Totals</h4>
+                <div className="rounded-2xl border border-zinc-200/85 bg-zinc-50/70 p-6 shadow-card dark:border-white/10 dark:bg-[#121216] print:border-2 print:border-gray-800 print:bg-white print:p-6 print:rounded-xl">
+                    <h4 className="font-display text-base font-bold text-zinc-900 dark:text-zinc-100 mb-4 uppercase tracking-wider border-b border-zinc-200 dark:border-white/10 pb-2 print:text-2xl print:text-black print:font-extrabold print:border-b-4 print:border-black print:mb-8 print:pb-4">Summary / Totals</h4>
                     <div className="space-y-6 text-sm print:text-sm">
-                        
+
                         {/* Existing Equipment Breakdown */}
                         <div className="print:break-inside-avoid mb-6 print:mb-8">
-                            <div className="flex justify-between items-center mb-2 border-b border-gray-100 dark:border-gray-700 pb-2 print:mb-4 print:border-black print:border-b-[1.5px] print:pb-1.5">
-                                <div className="font-semibold text-brand-600 dark:text-brand-400 print:text-sm print:font-bold print:text-black print:uppercase">Existing Equipment Breakdown</div>
-                                <div className="text-sm font-bold text-gray-800 dark:text-white print:text-sm print:text-black">Total: {totals.fixed} Items</div>
+                            <div className="flex justify-between items-center mb-2 border-b border-zinc-200/70 dark:border-white/10 pb-2 print:mb-4 print:border-black print:border-b-[1.5px] print:pb-1.5">
+                                <div className="font-semibold text-[#3E0F8D] dark:text-[#9564DD] print:text-sm print:font-bold print:text-black print:uppercase">Existing Equipment Breakdown</div>
+                                <div className="font-mono text-sm font-bold text-zinc-900 dark:text-white print:text-sm print:text-black">Total: {totals.fixed} Items</div>
                             </div>
                             {Object.entries(totals.existingEqBreakdown).length > 0 ? (
                                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 print:grid-cols-4 print:gap-3">
                                     {Object.entries(totals.existingEqBreakdown).map(([name, qty]) => (
-                                        <div key={name} className="flex justify-between items-center bg-white dark:bg-gray-900 p-2 rounded-lg border border-gray-100 dark:border-gray-700 print:border print:border-black print:bg-white print:p-2 print:rounded">
-                                            <span className="text-gray-600 dark:text-gray-300 font-medium truncate pr-1 print:font-bold print:text-black print:text-[13px]" title={name}>{name}</span>
-                                            <span className="font-bold text-gray-800 dark:text-white bg-gray-50 dark:bg-gray-800 px-2 py-0.5 rounded print:text-[13px] print:text-black print:bg-transparent print:p-0">{qty}</span>
+                                        <div key={name} className="flex justify-between items-center bg-white dark:bg-zinc-900 p-2.5 rounded-xl border border-zinc-200/80 dark:border-white/10 print:border print:border-black print:bg-white print:p-2 print:rounded">
+                                            <span className="text-zinc-700 dark:text-zinc-300 font-medium truncate pr-1 print:font-bold print:text-black print:text-[13px]" title={name}>{name}</span>
+                                            <span className="font-mono font-bold text-zinc-950 dark:text-white bg-zinc-100 dark:bg-white/10 px-2 py-0.5 rounded print:text-[13px] print:text-black print:bg-transparent print:p-0">{qty}</span>
                                         </div>
                                     ))}
                                 </div>
                             ) : (
-                                <div className="text-gray-400 italic text-xs">No existing equipment entered</div>
+                                <div className="text-zinc-400 italic text-xs">No existing equipment entered</div>
                             )}
                         </div>
 
                         {/* Requirements Breakdown */}
                         <div className="print:break-inside-avoid mb-6 print:mb-8">
-                            <div className="flex justify-between items-center mb-2 border-b border-gray-100 dark:border-gray-700 pb-2 print:mb-4 print:border-black print:border-b-[1.5px] print:pb-1.5">
-                                <div className="font-semibold text-brand-600 dark:text-brand-400 print:text-sm print:font-bold print:text-black print:uppercase">Requirements Breakdown</div>
-                                <div className="text-sm font-bold text-gray-800 dark:text-white print:text-sm print:text-black">Total: {totals.req} Items</div>
+                            <div className="flex justify-between items-center mb-2 border-b border-zinc-200/70 dark:border-white/10 pb-2 print:mb-4 print:border-black print:border-b-[1.5px] print:pb-1.5">
+                                <div className="font-semibold text-[#3E0F8D] dark:text-[#9564DD] print:text-sm print:font-bold print:text-black print:uppercase">Requirements Breakdown</div>
+                                <div className="font-mono text-sm font-bold text-zinc-900 dark:text-white print:text-sm print:text-black">Total: {totals.req} Items</div>
                             </div>
                             {Object.entries(totals.reqEqBreakdown).length > 0 ? (
                                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 print:grid-cols-4 print:gap-3">
                                     {Object.entries(totals.reqEqBreakdown).map(([name, qty]) => (
-                                        <div key={name} className="flex justify-between items-center bg-white dark:bg-gray-900 p-2 rounded-lg border border-gray-100 dark:border-gray-700 print:border print:border-black print:bg-white print:p-2 print:rounded">
-                                            <span className="text-gray-600 dark:text-gray-300 font-medium truncate pr-1 print:font-bold print:text-black print:text-[13px]" title={name}>{name}</span>
-                                            <span className="font-bold text-gray-800 dark:text-white bg-gray-50 dark:bg-gray-800 px-2 py-0.5 rounded print:text-[13px] print:text-black print:bg-transparent print:p-0">{qty}</span>
+                                        <div key={name} className="flex justify-between items-center bg-white dark:bg-zinc-900 p-2.5 rounded-xl border border-zinc-200/80 dark:border-white/10 print:border print:border-black print:bg-white print:p-2 print:rounded">
+                                            <span className="text-zinc-700 dark:text-zinc-300 font-medium truncate pr-1 print:font-bold print:text-black print:text-[13px]" title={name}>{name}</span>
+                                            <span className="font-mono font-bold text-zinc-950 dark:text-white bg-zinc-100 dark:bg-white/10 px-2 py-0.5 rounded print:text-[13px] print:text-black print:bg-transparent print:p-0">{qty}</span>
                                         </div>
                                     ))}
                                 </div>
                             ) : (
-                                <div className="text-gray-400 italic text-xs">No requirements entered</div>
+                                <div className="text-zinc-400 italic text-xs">No requirements entered</div>
                             )}
                         </div>
 
                         {/* New Installation Breakdown */}
                         <div className="print:break-inside-avoid mb-6 print:mb-8">
-                            <div className="flex justify-between items-center mb-2 border-b border-gray-100 dark:border-gray-700 pb-2 print:mb-4 print:border-black print:border-b-[1.5px] print:pb-1.5">
-                                <div className="font-semibold text-brand-600 dark:text-brand-400 print:text-sm print:font-bold print:text-black print:uppercase">New Installation Breakdown</div>
-                                <div className="text-sm font-bold text-gray-800 dark:text-white print:text-sm print:text-black">Total: {totals.inst} Items</div>
+                            <div className="flex justify-between items-center mb-2 border-b border-zinc-200/70 dark:border-white/10 pb-2 print:mb-4 print:border-black print:border-b-[1.5px] print:pb-1.5">
+                                <div className="font-semibold text-[#3E0F8D] dark:text-[#9564DD] print:text-sm print:font-bold print:text-black print:uppercase">New Installation Breakdown</div>
+                                <div className="font-mono text-sm font-bold text-zinc-900 dark:text-white print:text-sm print:text-black">Total: {totals.inst} Items</div>
                             </div>
                             {Object.entries(totals.instEqBreakdown).length > 0 ? (
                                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 print:grid-cols-4 print:gap-3">
                                     {Object.entries(totals.instEqBreakdown).map(([name, qty]) => (
-                                        <div key={name} className="flex justify-between items-center bg-white dark:bg-gray-900 p-2 rounded-lg border border-gray-100 dark:border-gray-700 print:border print:border-black print:bg-white print:p-2 print:rounded">
-                                            <span className="text-gray-600 dark:text-gray-300 font-medium truncate pr-1 print:font-bold print:text-black print:text-[13px]" title={name}>{name}</span>
-                                            <span className="font-bold text-gray-800 dark:text-white bg-gray-50 dark:bg-gray-800 px-2 py-0.5 rounded print:text-[13px] print:text-black print:bg-transparent print:p-0">{qty}</span>
+                                        <div key={name} className="flex justify-between items-center bg-white dark:bg-zinc-900 p-2.5 rounded-xl border border-zinc-200/80 dark:border-white/10 print:border print:border-black print:bg-white print:p-2 print:rounded">
+                                            <span className="text-zinc-700 dark:text-zinc-300 font-medium truncate pr-1 print:font-bold print:text-black print:text-[13px]" title={name}>{name}</span>
+                                            <span className="font-mono font-bold text-zinc-950 dark:text-white bg-zinc-100 dark:bg-white/10 px-2 py-0.5 rounded print:text-[13px] print:text-black print:bg-transparent print:p-0">{qty}</span>
                                         </div>
                                     ))}
                                 </div>
                             ) : (
-                                <div className="text-gray-400 italic text-xs">No new installations entered</div>
+                                <div className="text-zinc-400 italic text-xs">No new installations entered</div>
                             )}
                         </div>
 
-                        <div className="border-t border-gray-200 dark:border-gray-700 pt-4 flex justify-end bg-white dark:bg-gray-900 p-4 rounded-xl border print:border-none print:pt-4 print:break-inside-avoid">
+                        <div className="border-t border-zinc-200 dark:border-white/10 pt-4 flex justify-end bg-white dark:bg-zinc-900 p-4 rounded-xl border print:border-none print:pt-4 print:break-inside-avoid">
                             <div className="text-right">
-                                <div className="text-brand-600 dark:text-brand-400 font-bold text-sm uppercase mb-1 print:text-lg print:text-black">Overall Grand Total Items</div>
-                                <div className="font-extrabold text-3xl text-brand-600 dark:text-brand-400 print:text-3xl print:text-black">{totals.all}</div>
+                                <div className="text-[#3E0F8D] dark:text-[#9564DD] font-mono font-bold text-xs uppercase tracking-wider mb-1 print:text-lg print:text-black">Overall Grand Total Items</div>
+                                <div className="font-display font-extrabold text-3xl text-zinc-950 dark:text-zinc-50 print:text-3xl print:text-black">{totals.all}</div>
                             </div>
                         </div>
                     </div>
@@ -792,55 +844,70 @@ const SecurityFormEdit = () => {
             </div>
 
             {/* Bottom Floating Save Bar */}
-            <div className="fixed bottom-0 left-0 right-0 md:left-64 bg-white/80 dark:bg-gray-900/80 backdrop-blur-md border-t border-gray-200 dark:border-gray-800 p-4 flex justify-end z-40 shadow-lg print:hidden">
-                <button 
-                    onClick={handleSave} 
-                    disabled={saving}
-                    className="inline-flex items-center justify-center gap-2 rounded-lg bg-brand-500 px-6 py-2.5 text-theme-sm font-medium text-white shadow-theme-xs hover:bg-brand-600 transition-colors disabled:opacity-50"
-                >
-                    <Save className="w-5 h-5" />
-                    <span>{saving ? 'Saving...' : 'Save Form'}</span>
-                </button>
+            <div className="fixed bottom-0 left-0 right-0 md:left-64 bg-white/90 dark:bg-[#121216]/90 backdrop-blur-md border-t border-zinc-200/80 dark:border-white/10 p-4 flex justify-end z-40 shadow-lg print:hidden">
+                <Button
+                    variant="primary"
+                    size="lg"
+                    label={saving ? 'Saving...' : 'Save Form'}
+                    icon={<Save className="w-4 h-4" />}
+                    isLoading={saving}
+                    isDisabled={saving}
+                    onClick={handleSave}
+                />
             </div>
 
             {/* Custom Equipment Modal */}
-            {showCustomModal && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm px-4">
-                    <div className="bg-white dark:bg-gray-900 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden border border-gray-200 dark:border-gray-800">
-                        <div className="px-6 py-4 border-b border-gray-100 dark:border-gray-800">
-                            <h3 className="text-lg font-bold text-gray-800 dark:text-white">Create Custom Equipment</h3>
-                            <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">This will permanently add the item to the master list.</p>
-                        </div>
-                        <div className="p-6">
-                            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Equipment Name</label>
-                            <input 
-                                type="text"
-                                autoFocus
-                                value={customEqName}
-                                onChange={e => setCustomEqName(e.target.value)}
-                                onKeyDown={e => e.key === 'Enter' && handleCreateCustomEq()}
-                                className="w-full rounded-lg border border-gray-300 bg-gray-50 px-4 py-2.5 text-sm text-gray-800 outline-none focus:border-brand-500 focus:bg-white dark:border-gray-700 dark:bg-gray-900/50 dark:text-white/90"
-                                placeholder="e.g., Special Siren"
-                            />
-                        </div>
-                        <div className="px-6 py-4 bg-gray-50 dark:bg-gray-800/50 border-t border-gray-100 dark:border-gray-800 flex justify-end gap-3">
-                            <button 
-                                onClick={() => { setShowCustomModal(false); setCustomEqName(''); }}
-                                className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 dark:bg-gray-800 dark:text-gray-300 dark:border-gray-700 dark:hover:bg-gray-700 transition-colors"
-                            >
-                                Cancel
-                            </button>
-                            <button 
-                                onClick={handleCreateCustomEq}
-                                disabled={isCreatingCustom || !customEqName.trim()}
-                                className="px-4 py-2 text-sm font-medium text-white bg-brand-500 rounded-lg hover:bg-brand-600 disabled:opacity-50 transition-colors"
-                            >
-                                {isCreatingCustom ? 'Saving...' : 'Save & Add to List'}
-                            </button>
-                        </div>
+            <AppModal
+                isOpen={showCustomModal}
+                onClose={() => {
+                    setShowCustomModal(false);
+                    setCustomEqName('');
+                }}
+                title="Create Custom Equipment"
+                subtitle="This will permanently add the item to the master equipment list."
+                width={460}
+                footer={
+                    <div className="flex justify-end gap-2.5 w-full">
+                        <Button
+                            variant="secondary"
+                            size="md"
+                            label="Cancel"
+                            onClick={() => {
+                                setShowCustomModal(false);
+                                setCustomEqName('');
+                            }}
+                        />
+                        <Button
+                            type="submit"
+                            form="custom-equipment-form"
+                            variant="primary"
+                            size="md"
+                            label={isCreatingCustom ? 'Saving...' : 'Save & Add to List'}
+                            isLoading={isCreatingCustom}
+                            isDisabled={isCreatingCustom || !customEqName.trim()}
+                        />
                     </div>
-                </div>
-            )}
+                }
+            >
+                <form
+                    id="custom-equipment-form"
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        handleCreateCustomEq();
+                    }}
+                    className="space-y-4"
+                >
+                    <TextInput
+                        label="Equipment Name"
+                        size="lg"
+                        width="100%"
+                        value={customEqName}
+                        onChange={(val) => setCustomEqName(val)}
+                        placeholder="e.g., Special Siren"
+                        isRequired
+                    />
+                </form>
+            </AppModal>
         </div>
     );
 };
