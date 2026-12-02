@@ -116,16 +116,16 @@ jobs:
       - name: Configure Backend Environment
         env:
           DB_HOST: ${{ secrets.DB_HOST }}
-          DB_NAME: ${{ secrets.DB_NAME }}
-          DB_USER: ${{ secrets.DB_USER }}
-          DB_PASS: ${{ secrets.DB_PASS }}
+          DB_NAME: ${{ secrets.DB_NAME || secrets.DATABASE_NAME }}
+          DB_USER: ${{ secrets.DB_USER || secrets.DB_USERNAME }}
+          DB_PASS: ${{ secrets.DB_PASS || secrets.DB_PASSWORD }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           RESEND_FROM_EMAIL: ${{ secrets.RESEND_FROM_EMAIL }}
         run: |
           if [[ -n "$DB_PASS" ]]; then
-            DB_HOST="${DB_HOST:-localhost}"
-            DB_NAME="${DB_NAME:-u101035553_invoice}"
-            DB_USER="${DB_USER:-u101035553_invoice}"
+            DB_HOST="$(echo "${DB_HOST:-localhost}" | xargs)"
+            DB_NAME="$(echo "${DB_NAME:-u101035553_invoice}" | xargs)"
+            DB_USER="$(echo "${DB_USER:-u101035553_invoice}" | xargs)"
             echo "HAS_DB_SECRETS=true" >> "$GITHUB_ENV"
             {
               printf 'DB_HOST=%s\n' "$DB_HOST"
@@ -138,7 +138,7 @@ jobs:
             echo "Generated deploy_folder/invoice_backend/.env from GitHub Secrets."
           else
             echo "HAS_DB_SECRETS=false" >> "$GITHUB_ENV"
-            echo "DB_PASS GitHub Secret not set; preserving existing server .env."
+            echo "DB_PASS/DB_PASSWORD GitHub Secret not set; preserving existing server .env."
           fi
 
       # 5.5 Validate & Sanitize FTP Server Secret Format + Test Port 21
@@ -241,6 +241,9 @@ jobs:
             printf 'user "%s" "%s"\n' "$ESC_USER" "$ESC_PASS"
             printf 'cd "%s"\n' "$REMOTE_DIR"
             printf 'mirror -R --parallel=5 --no-perms --verbose=1 --exclude-glob ".git*" --exclude-glob "invoice_backend/uploads/**" --exclude-glob "invoice_backend/vendor/**" %s ./deploy_folder/ .\n' "$EXCLUDE_ENV"
+            if [[ "${{ env.HAS_DB_SECRETS }}" == "true" ]]; then
+              printf 'put ./deploy_folder/invoice_backend/.env -o invoice_backend/.env\n'
+            fi
             printf 'set cmd:fail-exit no\n'
             printf 'rm -f invoice_backend/api/show_env.php invoice_backend/api/test_env.php invoice_backend/api/debug_login.php\n'
             printf 'bye\n'
