@@ -246,6 +246,8 @@ jobs:
             fi
             printf 'set cmd:fail-exit no\n'
             printf 'rm -f invoice_backend/api/show_env.php invoice_backend/api/test_env.php invoice_backend/api/debug_login.php\n'
+            printf 'rm -f README.md VERSION model_capabilities.yaml GSD-STYLE.md PROJECT_RULES.md .gitignore\n'
+            printf 'rm -r -f frontend adapters scripts .github .agents .agent .gemini .gsd\n'
             printf 'bye\n'
           } >> /tmp/sync.lftp
 
