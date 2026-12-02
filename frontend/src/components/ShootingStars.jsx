@@ -77,34 +77,41 @@ const ShootingStars = ({ variant = 'white-mini', className = '' }) => {
         return (
           <div
             key={star.id}
-            className="shooting-star-item absolute flex items-center opacity-0"
+            className="absolute pointer-events-none"
             style={{
               top: star.top,
               left: star.left,
+              transform: 'rotate(45deg)',
               transformOrigin: 'left center',
-              '--star-distance': star.distance,
-              animation: `shooting-star-diag ${star.duration} linear ${star.delay} infinite`,
-              willChange: 'transform, opacity',
             }}
           >
-            {/* Trailing glowing tail (left-top behind the head) */}
-            <span
-              className="block rounded-full"
+            <div
+              className="shooting-star-item flex items-center opacity-0"
               style={{
-                width: `${tailWidth}px`,
-                height: isMini ? '1.5px' : '2px',
-                background: `linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.35) 55%, ${accentTail} 100%)`,
-                boxShadow: '0 0 8px rgba(255, 255, 255, 0.4)',
+                '--star-distance': star.distance,
+                animation: `shooting-star-diag ${star.duration} linear ${star.delay} infinite`,
+                willChange: 'transform, opacity',
               }}
-            />
-            {/* Leading white glowing head (moves toward right-bottom) */}
-            <span
-              className="w-1.5 h-1.5 rounded-full bg-white shrink-0 -ml-0.5"
-              style={{
-                boxShadow:
-                  '0 0 8px 2px rgba(255, 255, 255, 0.98), 0 0 18px 5px rgba(255, 255, 255, 0.5)',
-              }}
-            />
+            >
+              {/* Trailing glowing tail (left-top behind the head) */}
+              <span
+                className="block rounded-full"
+                style={{
+                  width: `${tailWidth}px`,
+                  height: isMini ? '1.75px' : '2.25px',
+                  background: `linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.42) 55%, ${accentTail} 100%)`,
+                  boxShadow: '0 0 10px rgba(255, 255, 255, 0.45)',
+                }}
+              />
+              {/* Leading white glowing head (moves toward right-bottom) */}
+              <span
+                className="w-1.5 h-1.5 rounded-full bg-white shrink-0 -ml-0.5"
+                style={{
+                  boxShadow:
+                    '0 0 8px 2px rgba(255, 255, 255, 0.98), 0 0 18px 5px rgba(255, 255, 255, 0.5)',
+                }}
+              />
+            </div>
           </div>
         );
       })}

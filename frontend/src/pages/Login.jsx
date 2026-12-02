@@ -213,7 +213,7 @@ const Login = () => {
               {/* Transparent Brand Header */}
               <div className="text-center mb-7">
                 <div className="flex justify-center mb-5">
-                  <CronsLogo mode="dark" className="h-14 sm:h-16 w-auto" />
+                  <CronsLogo mode="dark" className="w-64 sm:w-72 h-auto" />
                 </div>
 
                 <div className="inline-flex items-center gap-2 mb-3">
@@ -383,13 +383,6 @@ const Login = () => {
                   </div>
                 </form>
               )}
-
-              <div className="mt-7 pt-5 border-t border-white/10 flex items-center justify-between text-[11px] font-mono text-zinc-500">
-                <span>PORTAL // SECURE AUTH</span>
-                <span className="text-zinc-400">
-                  {role === 'employee' ? 'OTP VERIFIED' : 'ADMIN ACCESS'}
-                </span>
-              </div>
             </div>
           </div>
         </div>

@@ -27,31 +27,28 @@ const CronsLogo = ({
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
-      viewBox={showTagline ? '55 190 1175 280' : '55 190 1175 235'}
+      viewBox={showTagline ? '60 185 1170 290' : '60 205 1170 225'}
       className={className}
       role="img"
       aria-label={alt}
       fill="none"
     >
       <defs>
-        <mask id={maskId} maskUnits="userSpaceOnUse">
+        <mask
+          id={maskId}
+          maskUnits="userSpaceOnUse"
+          maskContentUnits="userSpaceOnUse"
+          x="0"
+          y="0"
+          width="1280"
+          height="560"
+        >
           <rect x="0" y="0" width="1280" height="560" fill="#FFFFFF" />
           <g transform="translate(246,378) rotate(-45)">
-            <rect
-              x="-10"
-              y="-27"
-              width="170"
-              height="54"
-              rx="10"
-              fill="#000000"
-            />
-            <polygon
-              points="122,-60 218,0 122,60"
-              fill="#000000"
-              stroke="#000000"
-              strokeWidth="12"
-              strokeLinejoin="round"
-            />
+            <g fill="#000000" stroke="#000000" strokeWidth="26" strokeLinejoin="round">
+              <rect x="0" y="-17" width="150" height="34" rx="6" />
+              <polygon points="128,-50 205,0 128,50" />
+            </g>
           </g>
         </mask>
       </defs>

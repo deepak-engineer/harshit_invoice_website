@@ -308,17 +308,19 @@
 @keyframes shooting-star-diag {
   0% {
     opacity: 0;
-    transform: rotate(45deg) translateX(0);
+    transform: translate3d(0, 0, 0);
   }
   8% {
     opacity: 1;
+    transform: translate3d(calc(var(--star-distance, 920px) * 0.08), 0, 0);
   }
-  70% {
+  75% {
     opacity: 0.95;
+    transform: translate3d(calc(var(--star-distance, 920px) * 0.75), 0, 0);
   }
   100% {
     opacity: 0;
-    transform: rotate(45deg) translateX(var(--star-distance, 920px));
+    transform: translate3d(var(--star-distance, 920px), 0, 0);
   }
 }
 
@@ -330,13 +332,6 @@
   50% {
     opacity: 0.9;
     transform: scale(1.2);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .shooting-star-item {
-    animation: none !important;
-    opacity: 0.25 !important;
   }
 }
 
