@@ -5,13 +5,11 @@ on:
     branches: [main]
     paths:
       - 'backend/**'
-      - 'invoice_backend/**'
       - 'docs/openapi.yaml'
       - '.github/workflows/backend-ci.yml'
   pull_request:
     paths:
       - 'backend/**'
-      - 'invoice_backend/**'
       - 'docs/openapi.yaml'
       - '.github/workflows/backend-ci.yml'
 
@@ -40,20 +38,20 @@ jobs:
           extensions: mbstring, xml, ctype, iconv, intl, pdo_mysql, pdo_sqlite, dom, filter, gd, json, libxml, SimpleXML, xmlreader, xmlwriter, zip, zlib
 
       - name: Validate composer dependencies
-        working-directory: invoice_backend
+        working-directory: backend
         run: |
           php composer.phar validate --strict
           php composer.phar install --no-interaction --prefer-dist
 
-      - name: PHP Syntax Lint (backend & invoice_backend)
+      - name: PHP Syntax Lint (backend)
         run: |
           set -e
           while IFS= read -r -d '' file; do
             php -l "$file" >/dev/null
-          done < <(find backend invoice_backend -path '*/vendor/*' -prune -o -name '*.php' -print0)
+          done < <(find backend -path 'backend/vendor' -prune -o -name '*.php' -print0)
 
       - name: Run Full PHPUnit Suite (Contracts, Payroll, Geofence, IDOR Matrix)
-        run: php invoice_backend/vendor/bin/phpunit -c backend/phpunit.xml --testdox
+        run: php backend/vendor/bin/phpunit -c backend/phpunit.xml --testdox
 
       - name: Verify MariaDB 10.4 Migrations Idempotency (Run Twice)
         env:

@@ -5,8 +5,7 @@ on:
     branches: [main]
     paths:
       - 'backend/**'
-      - 'invoice_backend/**'
-      - 'frontend/**'
+      - 'web/**'
       - 'packages/shared/**'
       - '.github/workflows/deploy.yml'
   workflow_dispatch:
@@ -40,12 +39,12 @@ jobs:
             exit 0
           fi
           CHANGED="$(git diff --name-only HEAD~1 HEAD 2>/dev/null || echo "")"
-          if echo "$CHANGED" | grep -qE '^(backend/|invoice_backend/|\.github/workflows/deploy\.yml)'; then
+          if echo "$CHANGED" | grep -qE '^(backend/|\.github/workflows/deploy\.yml)'; then
             echo "backend=true" >> "$GITHUB_OUTPUT"
           else
             echo "backend=false" >> "$GITHUB_OUTPUT"
           fi
-          if echo "$CHANGED" | grep -qE '^(frontend/|packages/shared/|\.github/workflows/deploy\.yml)'; then
+          if echo "$CHANGED" | grep -qE '^(web/|packages/shared/|\.github/workflows/deploy\.yml)'; then
             echo "web=true" >> "$GITHUB_OUTPUT"
           else
             echo "web=false" >> "$GITHUB_OUTPUT"
@@ -59,16 +58,19 @@ jobs:
 
       - name: Install Composer Dev & Run PHPUnit
         run: |
-          (cd invoice_backend && php composer.phar install --no-interaction --prefer-dist)
-          php invoice_backend/vendor/bin/phpunit -c backend/phpunit.xml
+          (cd backend && php composer.phar install --no-interaction --prefer-dist)
+          php backend/vendor/bin/phpunit -c backend/phpunit.xml
 
       - name: Setup Node.js 24 & Test Shared + Web Build
         uses: actions/setup-node@v4
         with:
           node-version: '24'
       - run: |
-          (cd packages/shared && npm ci --ignore-scripts --no-fund && npm run typecheck && npm test)
-          (cd frontend && npm ci --no-fund && npm run lint && npm run build)
+          npm ci --ignore-scripts --no-fund
+          npm --workspace=@crons/shared run typecheck
+          npm --workspace=@crons/shared run test
+          npm --workspace=web run lint
+          npm --workspace=web run build
 
   deploy-backend:
     name: 1. Deploy Backend & Run Migrations
@@ -88,16 +90,19 @@ jobs:
 
       - name: Prepare Backend Artifact (Never overwrites outside-webroot .env or uploads)
         run: |
-          cd invoice_backend
-          php composer.phar install --no-dev --optimize-autoloader --no-interaction
-          cd ..
-          mkdir -p deploy_backend/invoice_backend deploy_backend/backend
-          cp -r backend/. deploy_backend/backend/
-          cp -r invoice_backend/. deploy_backend/invoice_backend/
-          rm -rf deploy_backend/invoice_backend/.env deploy_backend/invoice_backend/tests deploy_backend/invoice_backend/error.log deploy_backend/invoice_backend/vendor
-          rm -rf deploy_backend/backend/tests
+          (cd backend && php composer.phar install --no-dev --optimize-autoloader --no-interaction)
+          mkdir -p deploy_backend/backend deploy_backend/invoice_backend
+          cp -r backend/src deploy_backend/backend/src
+          cp -r backend/migrations deploy_backend/backend/migrations
+          cp -r backend/bin deploy_backend/backend/bin
+          cp backend/.htaccess deploy_backend/backend/.htaccess
+          cp backend/.env.example deploy_backend/backend/.env.example
 
-          LOCK_HASH="$(sha256sum invoice_backend/composer.lock | awk '{print $1}')"
+          # Map backend/public/ -> server public_html/invoice_backend/ (preserves DB upload URLs)
+          cp -a backend/public/. deploy_backend/invoice_backend/
+          rm -rf deploy_backend/invoice_backend/.env deploy_backend/invoice_backend/error.log deploy_backend/invoice_backend/vendor
+
+          LOCK_HASH="$(sha256sum backend/composer.lock | awk '{print $1}')"
           REMOTE_HASH="$(curl -fsS --max-time 8 https://invoice.crons.online/invoice_backend/vendor_version.txt 2>/dev/null || echo "")"
           if [[ "$REMOTE_HASH" == "$LOCK_HASH" ]]; then
             echo "NEED_VENDOR=false" >> "$GITHUB_ENV"
@@ -105,7 +110,7 @@ jobs:
             echo "NEED_VENDOR=true" >> "$GITHUB_ENV"
             DEPLOY_TOKEN="$(openssl rand -hex 24)"
             echo "DEPLOY_TOKEN=$DEPLOY_TOKEN" >> "$GITHUB_ENV"
-            (cd invoice_backend && zip -rq ../deploy_backend/invoice_backend/vendor.zip vendor)
+            (cd backend && zip -rq ../deploy_backend/invoice_backend/vendor.zip vendor)
             printf '%s\n' \
               '<?php' \
               "\$expected = '${DEPLOY_TOKEN}';" \
@@ -134,8 +139,8 @@ jobs:
           set ftp:ssl-allow yes
           set ftp:passive-mode yes
           set net:timeout 30
-          mirror -R --parallel=4 --no-perms ./deploy_backend/backend domains/invoice.crons.online/backend
-          mirror -R --parallel=4 --no-perms --exclude-glob ".env*" --exclude-glob "uploads/**" --exclude-glob "vendor/**" ./deploy_backend/invoice_backend domains/invoice.crons.online/public_html/invoice_backend
+          mirror -R --parallel=4 --no-perms --exclude-glob ".env*" --exclude-glob "tests/**" ./deploy_backend/backend domains/invoice.crons.online/backend
+          mirror -R --parallel=4 --no-perms --exclude-glob ".env*" --exclude-glob "uploads/**" --exclude-glob "vendor/**" --exclude-glob "src/**" --exclude-glob "tests/**" --exclude-glob "web/**" --exclude-glob "app/**" --exclude-glob "packages/**" --exclude-glob "docs/**" --exclude-glob "scripts/**" ./deploy_backend/invoice_backend domains/invoice.crons.online/public_html/invoice_backend
           bye
           EOF
 
@@ -173,10 +178,10 @@ jobs:
           node-version: '24'
 
       - run: |
-          (cd packages/shared && npm ci --ignore-scripts --no-fund)
-          (cd frontend && npm ci --no-fund && npm run build)
+          npm ci --ignore-scripts --no-fund
+          npm --workspace=web run build
           mkdir -p deploy_web
-          cp -a frontend/dist/. deploy_web/
+          cp -a web/dist/. deploy_web/
 
       - name: Sync Web Bundle & Security .htaccess via FTPS
         env:
@@ -195,6 +200,16 @@ jobs:
           set ftp:ssl-allow yes
           set ftp:passive-mode yes
           set net:timeout 30
-          mirror -R --parallel=5 --no-perms --exclude-glob "invoice_backend/**" ./deploy_web domains/invoice.crons.online/public_html
+          mirror -R --parallel=5 --no-perms \
+            --exclude-glob "invoice_backend/**" \
+            --exclude-glob "backend/**" \
+            --exclude-glob "web/**" \
+            --exclude-glob "app/**" \
+            --exclude-glob "packages/**" \
+            --exclude-glob "docs/**" \
+            --exclude-glob "scripts/**" \
+            --exclude-glob ".git/**" \
+            --exclude-glob ".github/**" \
+            ./deploy_web domains/invoice.crons.online/public_html
           bye
           EOF

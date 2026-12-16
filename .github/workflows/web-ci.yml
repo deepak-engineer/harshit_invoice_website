@@ -4,20 +4,20 @@ on:
   push:
     branches: [main]
     paths:
-      - 'frontend/**'
+      - 'web/**'
       - 'packages/shared/**'
       - 'docs/openapi.yaml'
       - '.github/workflows/web-ci.yml'
   pull_request:
     paths:
-      - 'frontend/**'
+      - 'web/**'
       - 'packages/shared/**'
       - 'docs/openapi.yaml'
       - '.github/workflows/web-ci.yml'
 
 jobs:
   web-build-and-check:
-    name: Shared OpenAPI Contract & Frontend Build
+    name: Shared OpenAPI Contract & Web Portal Build
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -28,25 +28,25 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Install, Regenerate & Test @crons/shared
-        working-directory: packages/shared
+      - name: Install Monorepo Workspaces
+        run: npm ci --ignore-scripts --no-fund
+
+      - name: Regenerate & Test @crons/shared
         run: |
-          npm ci --ignore-scripts --no-fund
-          npm run generate
-          git diff --exit-code src/generated/
-          npm run typecheck
-          npm test
+          npm --workspace=@crons/shared run generate
+          git diff --exit-code packages/shared/src/generated/
+          npm --workspace=@crons/shared run typecheck
+          npm --workspace=@crons/shared run test
 
       - name: Lint, Guardrails & Build Web Portal
-        working-directory: frontend
+        working-directory: web
         run: |
-          npm ci --no-fund
           npm run lint
           if grep -rnE "FileReader|accept=\"image|receipt_photo|react-webcam|ShootingStars|bg-arch-grid" src/pages/employee/; then
             echo "ERROR: Forbidden legacy upload or decoration found in employee portal."
             exit 1
           fi
-          if grep -rnE "ShootingStars|bg-arch-grid" src/features/ src/pages/admin/ src/components/Layout.jsx; then
+          if grep -rnE "ShootingStars|bg-arch-grid" src/features/ src/pages/admin/ src/components/Layout.*; then
             echo "ERROR: ShootingStars or arch-grid found inside authenticated workspace."
             exit 1
           fi

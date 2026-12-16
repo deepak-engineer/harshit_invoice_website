@@ -34,17 +34,15 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Verify @crons/shared
-        working-directory: packages/shared
+      - name: Install Monorepo Workspaces & Verify @crons/shared
         run: |
           npm ci --ignore-scripts --no-fund
-          npm run typecheck
-          npm test
+          npm --workspace=@crons/shared run typecheck
+          npm --workspace=@crons/shared run test
 
       - name: Typecheck, Export & Prebuild Expo App
         working-directory: app
         run: |
-          npm ci --no-fund
           npm run typecheck
           npx expo export --platform android --output-dir dist
           npx expo prebuild --platform android --no-install
