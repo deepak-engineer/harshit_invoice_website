@@ -51,22 +51,36 @@ Keep all `.keystore` / `.jks` files **outside the repository** (for example `%US
 Pass keystore credentials solely via environment variables at build time (`app/plugins/withAndroidHygiene.js` wires Gradle `signingConfigs.release` automatically without writing secrets to disk):
 
 ```powershell
+# 1. Regenerate native project using workspace dependencies (--no-install preserves root npm workspaces)
 cd app
-npx expo prebuild --platform android
+npx expo prebuild --platform android --no-install
 
+# 2. Load paths and prompt securely for passwords (never saved to PowerShell command history)
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 $env:CRONS_UPLOAD_STORE_FILE = "$env:USERPROFILE\.crons-keys\crons-upload.keystore"
 $env:CRONS_UPLOAD_KEY_ALIAS = "crons-upload"
-$env:CRONS_UPLOAD_STORE_PASSWORD = "<from-password-manager>"
-$env:CRONS_UPLOAD_KEY_PASSWORD = "<from-password-manager>"
+$storeSec = Read-Host -Prompt "Keystore password" -AsSecureString
+$keySec = Read-Host -Prompt "Key password" -AsSecureString
+$env:CRONS_UPLOAD_STORE_PASSWORD = [System.Net.NetworkCredential]::new('', $storeSec).Password
+$env:CRONS_UPLOAD_KEY_PASSWORD = [System.Net.NetworkCredential]::new('', $keySec).Password
 
-cd android
-.\gradlew.bat assembleRelease
-# Or for Google Play AAB upload:
-# .\gradlew.bat bundleRelease
+try {
+  cd android
+  .\gradlew.bat assembleRelease
+  # Or for Google Play AAB upload:
+  # .\gradlew.bat bundleRelease
+} finally {
+  Remove-Item Env:CRONS_UPLOAD_STORE_PASSWORD, Env:CRONS_UPLOAD_KEY_PASSWORD -ErrorAction SilentlyContinue
+}
 ```
 
-> **Windows MAX_PATH tip:** If the repo path is deeply nested, CMake/Ninja codegen object paths can exceed Windows' 260-character limit. Map the repo root to a short drive letter first:
+> **Verify Release Signature (`apksigner`):**
+> ```powershell
+> & "$env:LOCALAPPDATA\Android\Sdk\build-tools\36.0.0\apksigner.bat" verify --print-certs app\android\app\build\outputs\apk\release\app-release.apk
+> ```
+> Confirm `Signer #1 certificate DN` shows your upload certificate (`CN=Crons Workforce, ...`), never `CN=Android Debug`.
+
+> **Windows MAX_PATH tip:** If CMake/Ninja codegen object paths exceed Windows' 260-character limit, map the repo root to a short drive letter first:
 > ```powershell
 > subst R: C:\xampp\htdocs\harshit_invoice_website
 > pushd R:\app\android
