@@ -2,11 +2,14 @@
 Options -Indexes
 
 <IfModule mod_authz_core.c>
+    Require all granted
     <FilesMatch "(^\.|composer\.(json|lock|phar)|\.sql$|\.log$|\.zip$|\.md$|^(setup|import_sites|run_update|update_.*|migrate_.*|dump_.*|add_demo_sites|insert_dummy_sites|test_mail)\.php$)">
         Require all denied
     </FilesMatch>
 </IfModule>
 <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Allow from all
     <FilesMatch "(^\.|composer\.(json|lock|phar)|\.sql$|\.log$|\.zip$|\.md$|^(setup|import_sites|run_update|update_.*|migrate_.*|dump_.*|add_demo_sites|insert_dummy_sites|test_mail)\.php$)">
         Order allow,deny
         Deny from all
