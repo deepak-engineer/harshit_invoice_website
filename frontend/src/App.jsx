@@ -13,10 +13,12 @@ import VendorSettings from './pages/VendorSettings';
 // Admin Pages
 import AdminDashboard from './pages/admin/AdminDashboard';
 import EmployeeManagement from './pages/admin/EmployeeManagement';
+import TeamManagement from './pages/admin/TeamManagement';
 import AdminManagement from './pages/admin/AdminManagement';
 import SiteManagement from './pages/admin/SiteManagement';
-import AttendanceReport from './pages/admin/AttendanceReport';
-import AdminAttendanceList from './pages/admin/AdminAttendanceList';
+import LocationsPage from './pages/admin/LocationsPage';
+import AttendancePage from './pages/admin/AttendancePage';
+import PayrollPage from './pages/admin/PayrollPage';
 import AdminExpenses from './pages/admin/AdminExpenses';
 import SecurityFormsList from './pages/admin/SecurityFormsList';
 import SecurityFormEdit from './pages/admin/SecurityFormEdit';
@@ -27,15 +29,20 @@ import AttendanceFlow from './pages/employee/AttendanceFlow';
 import EmployeeExpenses from './pages/employee/EmployeeExpenses';
 import EmployeeSites from './pages/employee/EmployeeSites';
 
-import api from './utils/api';
+import { v1Api } from './utils/api';
 
 const RoleProtectedRoute = ({ allowedRole }) => {
-  const [authStatus, setAuthStatus] = useState({ loading: true, authenticated: false, role: null });
+  const [authStatus, setAuthStatus] = useState({
+    loading: true,
+    authenticated: false,
+    role: null,
+    mustChangePassword: false,
+  });
 
   useEffect(() => {
     const checkAuth = async () => {
       try {
-        const res = await api.get('/check-auth');
+        const res = await v1Api.get('/auth/session');
         if (res.data.is_super_admin) localStorage.setItem('is_super_admin', 'true');
         else localStorage.setItem('is_super_admin', 'false');
 
@@ -43,9 +50,15 @@ const RoleProtectedRoute = ({ allowedRole }) => {
           loading: false,
           authenticated: res.data.authenticated,
           role: res.data.role,
+          mustChangePassword: Boolean(res.data.must_change_password),
         });
       } catch {
-        setAuthStatus({ loading: false, authenticated: false, role: null });
+        setAuthStatus({
+          loading: false,
+          authenticated: false,
+          role: null,
+          mustChangePassword: false,
+        });
       }
     };
     checkAuth();
@@ -64,6 +77,10 @@ const RoleProtectedRoute = ({ allowedRole }) => {
 
   if (!authStatus.authenticated) {
     return <Navigate to="/login" replace />;
+  }
+
+  if (authStatus.mustChangePassword) {
+    return <Navigate to="/login?forcePasswordChange=1" replace />;
   }
 
   if (allowedRole && authStatus.role !== allowedRole) {
@@ -106,9 +123,13 @@ function App() {
           <Route element={<RoleProtectedRoute allowedRole="admin" />}>
             <Route path="/admin" element={<Layout />}>
               <Route path="dashboard" element={<AdminDashboard />} />
-              <Route path="attendance-report" element={<AttendanceReport />} />
-              <Route path="attendance-list" element={<AdminAttendanceList />} />
+              <Route path="locations" element={<LocationsPage />} />
+              <Route path="attendance" element={<AttendancePage />} />
+              <Route path="payroll" element={<PayrollPage />} />
+              <Route path="attendance-report" element={<Navigate to="/admin/payroll" replace />} />
+              <Route path="attendance-list" element={<Navigate to="/admin/attendance" replace />} />
               <Route path="employees" element={<EmployeeManagement />} />
+              <Route path="teams" element={<TeamManagement />} />
               <Route path="manage-admins" element={<AdminManagement />} />
               <Route path="sites" element={<SiteManagement />} />
               <Route path="expenses" element={<AdminExpenses />} />

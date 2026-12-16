@@ -30,10 +30,11 @@ import {
   LoadingView,
   EmptyView,
 } from '../../components/ui/AstryxUI';
-import api from '../../utils/api';
+import api, { v1Api } from '../../utils/api';
 import toast from 'react-hot-toast';
 import PhotoUploadModal from './PhotoUploadModal';
-import { holidays2026 } from '../../utils/holidays2026';
+import { INDIAN_STATES } from '../../utils/indianStates';
+import { formatINR, paiseFromRupeesString, toIstDate } from '@crons/shared';
 
 const EmployeeManagement = () => {
   const [employees, setEmployees] = useState([]);
@@ -51,7 +52,12 @@ const EmployeeManagement = () => {
     isApproveMode: false,
   });
   const [salaryInput, setSalaryInput] = useState('');
+  const [salaryEffectiveFrom, setSalaryEffectiveFrom] = useState(() => toIstDate(new Date()));
+  const [salaryReason, setSalaryReason] = useState('Salary rate updated by admin');
+  const [salaryHistory, setSalaryHistory] = useState([]);
   const [siteInput, setSiteInput] = useState('');
+  const [designationInput, setDesignationInput] = useState('');
+  const [canSelfPickInput, setCanSelfPickInput] = useState(true);
   const [salaryReportModal, setSalaryReportModal] = useState({
     isOpen: false,
     emp: null,
@@ -59,7 +65,6 @@ const EmployeeManagement = () => {
     year: new Date().getFullYear(),
     data: null,
     loading: false,
-    selectedState: '',
   });
 
   const [searchTerm, setSearchTerm] = useState('');
@@ -274,43 +279,91 @@ const EmployeeManagement = () => {
     }
   };
 
+  const loadSalaryHistory = async (empId) => {
+    try {
+      const res = await v1Api.get(`/employees/${empId}/salary-history`);
+      setSalaryHistory(Array.isArray(res.data?.items) ? res.data.items : []);
+    } catch {
+      setSalaryHistory([]);
+    }
+  };
+
   const handleApprove = (emp) => {
     setSalaryInput(emp.daily_salary || '');
+    setSalaryEffectiveFrom(toIstDate(new Date()));
+    setSalaryReason('Initial salary rate on approval');
     setSiteInput(emp.site_id ? String(emp.site_id) : '');
+    setDesignationInput(emp.designation || '');
+    setCanSelfPickInput(emp.can_self_pick_sites === undefined ? true : Boolean(Number(emp.can_self_pick_sites)));
     setSalaryModal({ isOpen: true, emp, isApproveMode: true });
+    loadSalaryHistory(emp.id);
   };
 
   const handleUpdateSalary = (emp) => {
     setSalaryInput(emp.daily_salary || '');
+    setSalaryEffectiveFrom(toIstDate(new Date()));
+    setSalaryReason('Daily rate update');
     setSiteInput(emp.site_id ? String(emp.site_id) : '');
+    setDesignationInput(emp.designation || '');
+    setCanSelfPickInput(emp.can_self_pick_sites === undefined ? true : Boolean(Number(emp.can_self_pick_sites)));
     setSalaryModal({ isOpen: true, emp, isApproveMode: false });
+    loadSalaryHistory(emp.id);
   };
 
   const handleSaveSalary = async (e) => {
     e.preventDefault();
     const { emp, isApproveMode } = salaryModal;
-    const salary = parseFloat(salaryInput);
-    if (isNaN(salary) || salary < 0) {
-      toast.error('Please enter a valid numeric salary');
+    let dailyPaise = 0;
+    try {
+      dailyPaise = paiseFromRupeesString(String(salaryInput || '0'));
+      if (dailyPaise < 0) throw new Error('Negative');
+    } catch {
+      toast.error('Enter a valid amount (e.g. 600 or 600.50)');
+      return;
+    }
+
+    if (!salaryEffectiveFrom) {
+      toast.error('Effective date is required');
+      return;
+    }
+    if (!salaryReason || salaryReason.trim().length < 3) {
+      toast.error('Reason is required (min 3 characters)');
       return;
     }
 
     try {
-      const payload = {
-        ...emp,
-        daily_salary: salary,
-        site_id: siteInput || null,
-      };
-      if (isApproveMode) payload.status = 'ACTIVE';
+      await v1Api.post(`/employees/${emp.id}/salary-history`, {
+        daily_paise: dailyPaise,
+        effective_from: salaryEffectiveFrom,
+        reason: salaryReason.trim(),
+      });
 
-      await api.put(`/admin/employees/${emp.id}`, payload);
+      await v1Api.put(`/admin/employees/${emp.id}/site-picking`, {
+        designation: designationInput.trim() || null,
+        can_self_pick_sites: Boolean(canSelfPickInput),
+      });
+
+      const siteChanged = String(emp.site_id || '') !== String(siteInput || '');
+      if (isApproveMode || siteChanged) {
+        const rupeesWhole = Math.trunc(dailyPaise / 100);
+        const paisePart = String(dailyPaise % 100).padStart(2, '0');
+        const payload = {
+          ...emp,
+          daily_salary: `${rupeesWhole}.${paisePart}`,
+          site_id: siteInput || null,
+        };
+        if (isApproveMode) payload.status = 'ACTIVE';
+        await api.put(`/admin/employees/${emp.id}`, payload);
+      }
+
       toast.success(
-        isApproveMode ? 'Employee approved with assignments set' : 'Assignments updated successfully'
+        isApproveMode ? 'Employee approved with effective salary & eligibility recorded' : 'Assignments & salary updated'
       );
       setSalaryModal({ isOpen: false, emp: null, isApproveMode: false });
       fetchData();
-    } catch {
-      toast.error(isApproveMode ? 'Failed to approve employee' : 'Failed to update assignments');
+    } catch (error) {
+      const msg = error?.response?.data?.error?.message || error?.response?.data?.error || 'Failed to save salary rate';
+      toast.error(msg);
     }
   };
 
@@ -324,40 +377,18 @@ const EmployeeManagement = () => {
       year: y,
       data: null,
       loading: true,
-      selectedState: '',
     });
     fetchSalaryReport(emp.id, m, y);
   };
 
-  const fetchSalaryReport = async (empId, month, year, overrideState = null) => {
+  const fetchSalaryReport = async (empId, month, year) => {
     try {
-      const res = await api.get(
-        `/admin/employees/${empId}/salary-report?month=${month.toString().padStart(2, '0')}&year=${year}`
-      );
-
-      let data = res.data;
-      const mStr = month.toString().padStart(2, '0');
-      let holDays = 0;
-      const stateToUse = overrideState !== null ? overrideState : data.state || '';
-
-      if (stateToUse && holidays2026[stateToUse]) {
-        holidays2026[stateToUse].forEach((hDate) => {
-          if (hDate.startsWith(`${mStr}-`)) {
-            const day = parseInt(hDate.split('-')[1], 10);
-            const d = new Date(year, month - 1, day);
-            if (d.getDay() !== 0) holDays++;
-          }
-        });
-      }
-      data.holiday_days = holDays;
-      data.base_total_salary = data.total_salary;
-      data.total_salary += holDays * data.daily_salary;
-
+      const ym = `${year}-${month.toString().padStart(2, '0')}`;
+      const res = await v1Api.get(`/employees/${empId}/salary`, { params: { month: ym } });
       setSalaryReportModal((prev) => ({
         ...prev,
-        data,
+        data: res.data,
         loading: false,
-        selectedState: stateToUse,
       }));
     } catch {
       toast.error('Failed to load salary report');
@@ -382,33 +413,9 @@ const EmployeeManagement = () => {
           y += 1;
         }
       }
-      fetchSalaryReport(prev.emp.id, m, y, prev.selectedState);
+      fetchSalaryReport(prev.emp.id, m, y);
       return { ...prev, month: m, year: y, loading: true };
     });
-  };
-
-  const handleReportStateChange = (newState) => {
-    const month = salaryReportModal.month;
-    const year = salaryReportModal.year;
-    if (!salaryReportModal.data) return;
-
-    let data = { ...salaryReportModal.data };
-    const mStr = month.toString().padStart(2, '0');
-    let holDays = 0;
-
-    if (newState && holidays2026[newState]) {
-      holidays2026[newState].forEach((hDate) => {
-        if (hDate.startsWith(`${mStr}-`)) {
-          const day = parseInt(hDate.split('-')[1], 10);
-          const d = new Date(year, month - 1, day);
-          if (d.getDay() !== 0) holDays++;
-        }
-      });
-    }
-    data.holiday_days = holDays;
-    data.total_salary = data.base_total_salary + holDays * data.daily_salary;
-
-    setSalaryReportModal((prev) => ({ ...prev, data, selectedState: newState }));
   };
 
   const openNew = () => {
@@ -476,12 +483,7 @@ const EmployeeManagement = () => {
 
   const empStateOptions = [
     { value: '', label: '-- Default (From Site) --' },
-    ...Object.keys(holidays2026).map((st) => ({ value: st, label: st })),
-  ];
-
-  const reportStateOptions = [
-    { value: '', label: 'No State (No Holidays)' },
-    ...Object.keys(holidays2026).map((st) => ({ value: st, label: st })),
+    ...INDIAN_STATES.map((st) => ({ value: st, label: st })),
   ];
 
   const formSiteOptions = [
@@ -942,7 +944,7 @@ const EmployeeManagement = () => {
                 <Selector
                   label="State (For Holidays)"
                   value={newSiteData.state}
-                  options={[{ value: '', label: 'Select State' }, ...Object.keys(holidays2026).map((st) => ({ value: st, label: st }))]}
+                  options={[{ value: '', label: 'Select State' }, ...INDIAN_STATES.map((st) => ({ value: st, label: st }))]}
                   onChange={(val) => setNewSiteData({ ...newSiteData, state: val })}
                   hasSearch
                   width="100%"
@@ -1029,14 +1031,40 @@ const EmployeeManagement = () => {
               Daily Salary (₹)
             </label>
             <input
-              type="number"
-              step="0.01"
+              type="text"
+              inputMode="decimal"
               required
               autoFocus
               value={salaryInput}
               onChange={(e) => setSalaryInput(e.target.value)}
               className="w-full px-3 py-2 border border-zinc-200 dark:border-white/15 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-50 rounded-lg text-sm outline-none focus:border-[#3E0F8D] dark:focus:border-[#9564DD]"
-              placeholder="0.00"
+              placeholder="600.00"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-1.5">
+              Effective From
+            </label>
+            <input
+              type="date"
+              required
+              value={salaryEffectiveFrom}
+              onChange={(e) => setSalaryEffectiveFrom(e.target.value)}
+              className="w-full px-3 py-2 border border-zinc-200 dark:border-white/15 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-50 rounded-lg text-sm outline-none focus:border-[#3E0F8D] dark:focus:border-[#9564DD]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-1.5">
+              Change Reason (Audit Logged)
+            </label>
+            <input
+              type="text"
+              required
+              minLength={3}
+              value={salaryReason}
+              onChange={(e) => setSalaryReason(e.target.value)}
+              className="w-full px-3 py-2 border border-zinc-200 dark:border-white/15 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-50 rounded-lg text-sm outline-none focus:border-[#3E0F8D] dark:focus:border-[#9564DD]"
+              placeholder="Annual appraisal / site change..."
             />
           </div>
           <Selector
@@ -1047,6 +1075,44 @@ const EmployeeManagement = () => {
             hasSearch
             width="100%"
           />
+          <div>
+            <label className="block text-xs font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-1.5">
+              Designation
+            </label>
+            <input
+              type="text"
+              value={designationInput}
+              onChange={(e) => setDesignationInput(e.target.value)}
+              className="w-full px-3 py-2 border border-zinc-200 dark:border-white/15 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-50 rounded-lg text-sm outline-none focus:border-[#3E0F8D] dark:focus:border-[#9564DD]"
+              placeholder="Field Engineer / Technician / Supervisor"
+            />
+          </div>
+          <div className="flex items-center justify-between pt-1">
+            <span className="text-sm text-zinc-700 dark:text-zinc-300">
+              Allow Self-Pick Sites
+            </span>
+            <Switch
+              label="Allow Self-Pick Sites"
+              isLabelHidden
+              value={canSelfPickInput}
+              onChange={setCanSelfPickInput}
+            />
+          </div>
+          {salaryHistory.length > 0 && (
+            <div className="pt-2 border-t border-zinc-200/80 dark:border-white/10">
+              <p className="font-mono text-[11px] uppercase tracking-wider text-zinc-500 mb-1.5">
+                Salary History
+              </p>
+              <div className="max-h-32 overflow-y-auto space-y-1 text-xs font-mono">
+                {salaryHistory.map((h) => (
+                  <div key={h.id} className="flex justify-between text-zinc-700 dark:text-zinc-300">
+                    <span>From {h.effective_from}</span>
+                    <span className="font-bold">{formatINR(h.daily_paise)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </form>
       </AppModal>
 
@@ -1101,16 +1167,16 @@ const EmployeeManagement = () => {
                 onClick={() => changeReportMonth('next')}
               />
             </div>
-            <div className="w-full sm:w-56">
-              <Selector
-                label="Holiday State"
-                isLabelHidden
-                value={salaryReportModal.selectedState}
-                options={reportStateOptions}
-                onChange={handleReportStateChange}
-                hasSearch
-                width="100%"
-              />
+            <div className="flex items-center gap-2">
+              {salaryReportModal.data?.holiday_state_code && (
+                <Badge variant="neutral" size="sm" label={salaryReportModal.data.holiday_state_code} />
+              )}
+              {salaryReportModal.data && (
+                <StatusBadge
+                  status={salaryReportModal.data.is_locked ? 'LOCKED' : 'OPEN'}
+                  label={salaryReportModal.data.is_locked ? 'LOCKED' : 'OPEN'}
+                />
+              )}
             </div>
           </div>
 
@@ -1153,45 +1219,61 @@ const EmployeeManagement = () => {
                 </div>
                 <div className="rounded-xl border border-zinc-900/20 dark:border-white/20 bg-zinc-950 text-white p-3.5 text-center col-span-2 md:col-span-1">
                   <div className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">
-                    Total
+                    Net Salary
                   </div>
                   <div className="font-display text-xl font-bold text-white mt-1">
-                    ₹{salaryReportModal.data.total_salary.toFixed(2)}
+                    {formatINR(salaryReportModal.data.net_salary_paise ?? salaryReportModal.data.total_salary_paise ?? 0)}
                   </div>
                 </div>
               </div>
 
-              <div className="rounded-xl border border-zinc-200/80 dark:border-white/10 overflow-hidden">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs font-mono">
+                <div className="px-3 py-2 rounded-lg border border-zinc-200/80 dark:border-white/10 bg-zinc-50/70 dark:bg-white/[0.02] flex justify-between">
+                  <span className="text-zinc-500">Gross</span>
+                  <span className="font-bold">{formatINR(salaryReportModal.data.gross_salary_paise ?? 0)}</span>
+                </div>
+                <div className="px-3 py-2 rounded-lg border border-zinc-200/80 dark:border-white/10 bg-zinc-50/70 dark:bg-white/[0.02] flex justify-between">
+                  <span className="text-zinc-500">Adjustments</span>
+                  <span className="font-bold">{formatINR(salaryReportModal.data.adjustments_paise ?? 0)}</span>
+                </div>
+                <div className="px-3 py-2 rounded-lg border border-zinc-200/80 dark:border-white/10 bg-zinc-50/70 dark:bg-white/[0.02] flex justify-between">
+                  <span className="text-zinc-500">Reimbursements</span>
+                  <span className="font-bold text-emerald-600">{formatINR(salaryReportModal.data.approved_reimbursements_paise ?? 0)}</span>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-zinc-200/80 dark:border-white/10 overflow-hidden max-h-72 overflow-y-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="bg-zinc-50/70 dark:bg-white/[0.02] border-b border-zinc-200/70 dark:border-white/10 font-mono text-[11px] uppercase tracking-wider text-zinc-500">
-                      <th className="px-5 py-3">Date</th>
-                      <th className="px-5 py-3 text-right">Status</th>
+                      <th className="px-4 py-2.5">Date</th>
+                      <th className="px-4 py-2.5">Reason</th>
+                      <th className="px-4 py-2.5 text-right">Earned</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-200/60 dark:divide-white/8">
-                    {salaryReportModal.data.records.length > 0 ? (
-                      salaryReportModal.data.records.map((r, i) => (
-                        <tr key={i} className="hover:bg-zinc-50/70 dark:hover:bg-white/[0.03]">
-                          <td className="px-5 py-2.5 text-sm font-medium text-zinc-800 dark:text-zinc-200">
-                            {new Date(r.attendance_date).toLocaleDateString('en-GB', {
-                              day: 'numeric',
-                              month: 'short',
-                              year: 'numeric',
-                            })}
+                    {(salaryReportModal.data.days || []).length > 0 ? (
+                      salaryReportModal.data.days.map((d) => (
+                        <tr key={d.date} className="hover:bg-zinc-50/70 dark:hover:bg-white/[0.03]">
+                          <td className="px-4 py-2 text-xs font-medium text-zinc-800 dark:text-zinc-200">
+                            {d.date} ({d.day_of_week})
+                            {d.holiday_name ? ` — ${d.holiday_name}` : ''}
                           </td>
-                          <td className="px-5 py-2.5 text-right">
-                            <StatusBadge status={r.status} />
+                          <td className="px-4 py-2">
+                            <StatusBadge status={d.reason_code} />
+                          </td>
+                          <td className="px-4 py-2 text-right font-mono text-xs font-semibold">
+                            {formatINR(d.earned_paise ?? 0)}
                           </td>
                         </tr>
                       ))
                     ) : (
                       <tr>
                         <td
-                          colSpan="2"
+                          colSpan="3"
                           className="px-5 py-8 text-center text-sm text-zinc-400 italic"
                         >
-                          No attendance records found for this month.
+                          No payable days in this period.
                         </td>
                       </tr>
                     )}

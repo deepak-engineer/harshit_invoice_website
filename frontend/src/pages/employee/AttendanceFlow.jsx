@@ -1,106 +1,215 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { MapPin, CheckCircle, Camera, RefreshCcw } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  MapPin,
+  CheckCircle,
+  Navigation,
+  ShieldAlert,
+  Clock,
+  RefreshCw,
+} from 'lucide-react';
 import { Button } from '@astryxdesign/core/Button';
-import { IconButton } from '@astryxdesign/core/IconButton';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Banner } from '@astryxdesign/core/Banner';
-import { PageHeader, AppCard, StatusBadge, AppModal, LoadingView } from '../../components/ui/AstryxUI';
-import api from '../../utils/api';
+import { Badge } from '@astryxdesign/core/Badge';
+import { PageHeader, AppCard, StatusBadge, LoadingView } from '../../components/ui/AstryxUI';
+import { v1Api } from '../../utils/api';
+import { toIstDate, formatIstDateTime } from '@crons/shared';
 import toast from 'react-hot-toast';
-import Webcam from 'react-webcam';
+
+const TARGET_ACCURACY_METERS = 50;
+const FIX_WAIT_MS = 20000;
+
+function generateUuid() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+function getWebDeviceId() {
+  const key = 'crons_web_device_id';
+  let id = localStorage.getItem(key);
+  if (!id || id.length < 3) {
+    id = `web-${generateUuid()}`;
+    localStorage.setItem(key, id);
+  }
+  return id;
+}
+
+function acquireBestGpsFix(onUpdate) {
+  return new Promise((resolve, reject) => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      reject(new Error('Geolocation is not supported by your browser.'));
+      return;
+    }
+
+    let bestFix = null;
+    let settled = false;
+    let watchId = null;
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (watchId !== null) {
+        navigator.geolocation.clearWatch(watchId);
+      }
+      if (bestFix) {
+        resolve(bestFix);
+      } else {
+        reject(new Error('Unable to obtain a GPS position fix. Please enable Location services.'));
+      }
+    };
+
+    const timer = setTimeout(finish, FIX_WAIT_MS);
+
+    watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const fix = {
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracy_m: Number(pos.coords.accuracy ?? 999),
+          captured_at: new Date(pos.timestamp || Date.now()).toISOString(),
+        };
+
+        if (!bestFix || fix.accuracy_m < bestFix.accuracy_m) {
+          bestFix = fix;
+          onUpdate?.(fix);
+        }
+
+        if (fix.accuracy_m <= TARGET_ACCURACY_METERS) {
+          clearTimeout(timer);
+          finish();
+        }
+      },
+      (err) => {
+        if (!bestFix) {
+          clearTimeout(timer);
+          settled = true;
+          if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+          reject(new Error(err.message || 'Location permission denied or unavailable.'));
+        }
+      },
+      {
+        enableHighAccuracy: true,
+        maximumAge: 0,
+        timeout: FIX_WAIT_MS,
+      }
+    );
+  });
+}
 
 const AttendanceFlow = () => {
   const [employee, setEmployee] = useState(null);
-  const [attendance, setAttendance] = useState(null);
+  const [openAttendance, setOpenAttendance] = useState(null);
+  const [todayAttendance, setTodayAttendance] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  const [status, setStatus] = useState('Ready to mark attendance');
-  const [processing, setProcessing] = useState(false);
-
-  const [showModal, setShowModal] = useState(false);
-  const [facingMode, setFacingMode] = useState('environment');
-  const webcamRef = useRef(null);
-  const [photoPreview, setPhotoPreview] = useState(null);
-  const [photoBase64, setPhotoBase64] = useState(null);
   const [selectedSiteId, setSelectedSiteId] = useState('');
+  const [processing, setProcessing] = useState(false);
+  const [gpsStatus, setGpsStatus] = useState('');
+  const [lastFix, setLastFix] = useState(null);
+  const [approvalOffer, setApprovalOffer] = useState(null); // { action: 'check-in'|'check-out', reason: string, code: string }
 
-  useEffect(() => {
-    if (employee?.sites?.length === 1 && !selectedSiteId) {
-      setSelectedSiteId(employee.sites[0].id);
-    }
-  }, [employee, selectedSiteId]);
-
-  const fetchMe = async () => {
+  const fetchMe = useCallback(async () => {
     try {
       const [meRes, attRes] = await Promise.all([
-        api.get('/me'),
-        api.get('/me/attendance'),
+        v1Api.get('/me'),
+        v1Api.get('/me/attendance', { params: { per_page: 20 } }),
       ]);
-      setEmployee(meRes.data);
-      setAttendance(attRes.data.today);
-    } catch (error) {
-      toast.error('Failed to load profile');
+      const empData = meRes.data;
+      setEmployee(empData);
+
+      const records = Array.isArray(attRes.data?.data) ? attRes.data.data : [];
+      const todayIst = toIstDate(new Date());
+      const openRec = records.find((r) => r.status === 'OPEN') || null;
+      const todayRec = records.find((r) => r.attendance_date === todayIst) || null;
+      setOpenAttendance(openRec);
+      setTodayAttendance(todayRec);
+
+      if (empData?.sites?.length === 1 && !selectedSiteId) {
+        setSelectedSiteId(String(empData.sites[0].id));
+      }
+    } catch {
+      toast.error('Failed to load attendance profile.');
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedSiteId]);
 
   useEffect(() => {
     fetchMe();
-  }, []);
+  }, [fetchMe]);
 
-  const capture = useCallback(() => {
-    if (!webcamRef.current) return;
-    const imageSrc = webcamRef.current.getScreenshot();
-    setPhotoPreview(imageSrc);
-    setPhotoBase64(imageSrc);
-  }, [webcamRef]);
-
-  const triggerCheckIn = () => {
-    if (!selectedSiteId) {
-      toast.error('Please select a site first.');
-      return;
-    }
-    setShowModal(true);
-    setPhotoPreview(null);
-    setPhotoBase64(null);
-  };
-
-  const handleAction = async (type) => {
-    if (type === 'CHECK IN' && !photoBase64) {
-      toast.error('Please upload a photo of the register entry first.');
+  const submitAction = async (action, requestApproval = false, reusedFix = null) => {
+    if (action === 'check-in' && !selectedSiteId) {
+      toast.error('Please select your site first.');
       return;
     }
 
     setProcessing(true);
+    setApprovalOffer(null);
+
     try {
-      setStatus(`Marking ${type}...`);
-
-      const payload = {
-        site_id: type === 'CHECK IN' ? selectedSiteId : attendance.site_id,
-        photo: photoBase64,
-      };
-
-      if (type === 'CHECK IN') {
-        await api.post('/attendance/check-in', payload);
-        toast.success('Checked in successfully!');
-        setShowModal(false);
-      } else {
-        const res = await api.post('/attendance/check-out', payload);
-        toast.success(
-          `Checked out! Worked ${Math.floor(res.data.minutes / 60)}h ${res.data.minutes % 60}m`,
-        );
+      let fix = reusedFix;
+      if (!fix) {
+        setGpsStatus('Acquiring accurate GPS fix (aiming for <= 50m)...');
+        fix = await acquireBestGpsFix((partial) => {
+          setLastFix(partial);
+          setGpsStatus(`GPS fix ±${Math.round(partial.accuracy_m)}m...`);
+        });
+        setLastFix(fix);
       }
 
-      setPhotoPreview(null);
-      setPhotoBase64(null);
-      fetchMe();
-      setStatus('Success');
+      if (fix.accuracy_m > TARGET_ACCURACY_METERS && !requestApproval) {
+        setApprovalOffer({
+          action,
+          fix,
+          code: 'LOW_GPS_ACCURACY',
+          reason: `Best GPS accuracy was ±${Math.round(fix.accuracy_m)}m (threshold 50m). Submit with Admin Approval?`,
+        });
+        setGpsStatus(`Low GPS accuracy (±${Math.round(fix.accuracy_m)}m).`);
+        return;
+      }
+
+      const clientUuid = generateUuid();
+      const deviceId = getWebDeviceId();
+      const payload = {
+        lat: fix.lat,
+        lng: fix.lng,
+        accuracy_m: fix.accuracy_m,
+        is_mock: false,
+        captured_at: fix.captured_at,
+        client_uuid: clientUuid,
+        device_id: deviceId,
+        source: 'web',
+        ...(requestApproval ? { request_approval: true } : {}),
+        ...(action === 'check-in' ? { site_id: Number(selectedSiteId) } : {}),
+      };
+
+      const endpoint = action === 'check-in' ? '/me/attendance/check-in' : '/me/attendance/check-out';
+      setGpsStatus(action === 'check-in' ? 'Recording check-in...' : 'Recording check-out...');
+
+      const res = await v1Api.post(endpoint, payload, {
+        headers: { 'Idempotency-Key': clientUuid },
+      });
+
+      toast.success(res.data?.message || 'Attendance recorded.');
+      setGpsStatus('');
+      await fetchMe();
     } catch (error) {
-      console.error(error);
-      const msg = error.response?.data?.error || error.message || 'Operation failed';
-      setStatus(`Failed: ${msg}`);
+      const apiErr = error?.response?.data?.error;
+      const code = apiErr?.code || '';
+      const msg = apiErr?.message || error.message || 'Attendance submission failed.';
+
+      if ((code === 'LOW_GPS_ACCURACY' || code === 'DEVICE_MISMATCH') && lastFix && !requestApproval) {
+        setApprovalOffer({ action, fix: lastFix, code, reason: msg });
+      }
       toast.error(msg);
+      setGpsStatus(msg);
     } finally {
       setProcessing(false);
     }
@@ -113,201 +222,208 @@ const AttendanceFlow = () => {
       <div className="max-w-lg mx-auto py-8">
         <Banner
           status="error"
-          title="No assigned sites"
-          subtitle="You do not have any assigned sites. Please pick a site from your dashboard or Sites directory."
+          title="No Claimed Sites"
+          description="You do not have any claimed sites yet. Please claim your branch from the Sites directory first."
         />
       </div>
     );
   }
 
-  const isCheckedIn = attendance && attendance.status === 'WORKING';
-  const isCompleted = attendance && attendance.status !== 'WORKING';
-  const assignedSiteOptions = [
-    { value: '', label: 'Select a site...' },
-    ...(employee.sites || []).map((site) => ({
-      value: String(site.id),
-      label: site.name,
+  const activeOpen = openAttendance;
+  const completedRecord = !activeOpen ? todayAttendance : null;
+  const activeSite = activeOpen
+    ? employee.sites.find((s) => s.id === activeOpen.site_id)
+    : employee.sites.find((s) => String(s.id) === String(selectedSiteId));
+
+  const siteOptions = [
+    { value: '', label: 'Select your active site...' },
+    ...employee.sites.map((s) => ({
+      value: String(s.id),
+      label: `${s.name}${s.code ? ` (${s.code})` : ''}`,
     })),
   ];
 
-  const todayFormatted = new Date().toLocaleDateString(undefined, {
+  const todayFormatted = new Date().toLocaleDateString('en-IN', {
     weekday: 'long',
     year: 'numeric',
     month: 'long',
     day: 'numeric',
+    timeZone: 'Asia/Kolkata',
   });
 
   return (
     <div className="max-w-lg mx-auto space-y-6">
       <PageHeader
-        eyebrow="Field Station"
+        eyebrow="Field Attendance (IST)"
         title="Attendance"
         subtitle={todayFormatted}
-        icon={Camera}
+        icon={Navigation}
       />
+
+      {activeSite && activeSite.location_status === 'UNVERIFIED' && (
+        <Banner
+          status="warning"
+          title="Site Coordinates Unverified"
+          description="Geofence check is bypassed for this site and check-in will be flagged for admin review."
+        />
+      )}
+
+      {approvalOffer && (
+        <Banner
+          status="warning"
+          title="Admin Approval Required"
+          description={approvalOffer.reason}
+          endContent={
+            <Button
+              size="sm"
+              variant="primary"
+              label="Request Approval & Submit"
+              isLoading={processing}
+              onClick={() => submitAction(approvalOffer.action, true, approvalOffer.fix)}
+            />
+          }
+        />
+      )}
 
       <AppCard padding={0} className="overflow-hidden">
         <div className="p-5 bg-zinc-50/80 dark:bg-white/[0.02] border-b border-zinc-200/70 dark:border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex-1 min-w-0">
             <p className="font-mono text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-1.5">
-              Assigned Site
+              Active Site
             </p>
-            {isCheckedIn || isCompleted ? (
+            {activeOpen ? (
               <p className="font-display font-bold text-zinc-950 dark:text-zinc-50 flex items-center gap-1.5">
                 <MapPin className="w-4 h-4 text-[#3E0F8D] dark:text-[#9564DD] shrink-0" />
-                <span className="truncate">
-                  {employee.sites?.find((s) => s.id === attendance.site_id)?.name || 'Unknown Site'}
-                </span>
+                <span className="truncate">{activeOpen.site_name || activeSite?.name || 'Claimed Site'}</span>
               </p>
             ) : (
               <Selector
-                label="Assigned Site"
+                label="Select Site"
                 isLabelHidden
                 size="md"
                 width="100%"
-                value={selectedSiteId ? String(selectedSiteId) : ''}
-                onChange={(val) => setSelectedSiteId(val ? Number(val) : '')}
-                options={assignedSiteOptions}
+                value={String(selectedSiteId)}
+                onChange={(val) => setSelectedSiteId(val ? String(val) : '')}
+                options={siteOptions}
               />
             )}
           </div>
-          {isCheckedIn && (
+
+          {activeOpen && (
             <div className="sm:text-right shrink-0">
               <p className="font-mono text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-1">
                 Checked In
               </p>
               <StatusBadge
-                status="WORKING"
-                label={new Date(attendance.check_in_time).toLocaleTimeString([], {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
+                status="OPEN"
+                label={
+                  activeOpen.check_in_time
+                    ? formatIstDateTime(`${activeOpen.check_in_time.replace(' ', 'T')}Z`)
+                    : activeOpen.attendance_date
+                }
               />
             </div>
           )}
         </div>
 
-        {isCompleted ? (
+        {completedRecord ? (
           <div className="p-8 text-center flex flex-col items-center space-y-3">
             <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 dark:bg-emerald-500/10 dark:border-emerald-500/20 dark:text-emerald-400">
               <CheckCircle className="w-8 h-8" />
             </div>
             <h3 className="font-display text-xl font-bold text-zinc-950 dark:text-zinc-50">
-              Attendance Completed
+              Today&apos;s Attendance Recorded
             </h3>
-            <p className="text-sm text-zinc-500 dark:text-zinc-400">
-              You have completed your attendance for today.
-            </p>
+            <div className="flex items-center gap-2">
+              <StatusBadge status={completedRecord.status} />
+              {completedRecord.working_minutes > 0 && (
+                <Badge variant="neutral" size="sm">
+                  {Math.floor(completedRecord.working_minutes / 60)}h {completedRecord.working_minutes % 60}m
+                </Badge>
+              )}
+            </div>
+            {Array.isArray(completedRecord.review_flags) && completedRecord.review_flags.length > 0 && (
+              <p className="text-xs font-mono text-amber-600 dark:text-amber-400">
+                Flags: {completedRecord.review_flags.join(', ')}
+              </p>
+            )}
           </div>
-        ) : (
-          <div className="p-8 text-center space-y-6">
-            <div className="space-y-1">
-              <span className="font-mono text-[11px] uppercase tracking-widest text-zinc-400 dark:text-zinc-500">
-                Station Status
-              </span>
-              <p
-                className={`text-sm font-medium ${
-                  processing ? 'text-[#3E0F8D] dark:text-[#9564DD] animate-pulse' : 'text-zinc-600 dark:text-zinc-300'
-                }`}
-              >
-                {status}
+        ) : activeOpen ? (
+          <div className="p-6 sm:p-8 text-center space-y-6">
+            <div className="w-20 h-20 bg-amber-50 dark:bg-amber-500/10 rounded-full flex items-center justify-center mx-auto border border-amber-200 dark:border-amber-500/20">
+              <Clock className="w-9 h-9 text-amber-600 dark:text-amber-400" />
+            </div>
+            <div>
+              <h3 className="font-display text-xl font-bold text-zinc-950 dark:text-zinc-50 mb-1">
+                Shift In Progress
+              </h3>
+              <p className="text-sm text-zinc-500 dark:text-zinc-400">
+                Started {activeOpen.attendance_date}. Check out with GPS verification when finished.
               </p>
             </div>
-
             <Button
-              variant={isCheckedIn ? 'destructive' : 'primary'}
+              type="button"
+              variant="danger"
               size="lg"
               width="100%"
-              label={
-                processing
-                  ? 'Processing...'
-                  : isCheckedIn
-                    ? 'CHECK OUT'
-                    : 'CHECK IN'
-              }
-              icon={isCheckedIn ? <CheckCircle className="w-5 h-5" /> : <Camera className="w-5 h-5" />}
+              icon={<Navigation className="w-4 h-4" />}
+              label={processing ? 'Acquiring GPS & Checking Out...' : 'Check Out'}
               isLoading={processing}
-              isDisabled={processing}
-              onClick={() => {
-                if (isCheckedIn) {
-                  handleAction('CHECK OUT');
-                } else {
-                  triggerCheckIn();
-                }
-              }}
+              onClick={() => submitAction('check-out', false)}
             />
+          </div>
+        ) : (
+          <div className="p-6 sm:p-8 text-center space-y-6">
+            <div className="w-20 h-20 bg-[#E6DCF4]/60 dark:bg-[#9564DD]/10 rounded-full flex items-center justify-center mx-auto border border-[#C6B1EC] dark:border-[#9564DD]/30">
+              <MapPin className="w-9 h-9 text-[#3E0F8D] dark:text-[#9564DD]" />
+            </div>
+            <div>
+              <h3 className="font-display text-xl font-bold text-zinc-950 dark:text-zinc-50 mb-1">
+                GPS Check-In Ready
+              </h3>
+              <p className="text-sm text-zinc-500 dark:text-zinc-400">
+                No camera or photo required. Verify location within your site geofence (&le; 50m GPS accuracy).
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="primary"
+              size="lg"
+              width="100%"
+              icon={<Navigation className="w-4 h-4" />}
+              label={processing ? 'Acquiring GPS & Checking In...' : 'Check In Now'}
+              isLoading={processing}
+              isDisabled={!selectedSiteId}
+              onClick={() => submitAction('check-in', false)}
+            />
+          </div>
+        )}
+
+        {(gpsStatus || lastFix) && (
+          <div className="px-5 py-3 bg-zinc-50/70 dark:bg-white/[0.02] border-t border-zinc-200/70 dark:border-white/10 flex items-center justify-between text-xs font-mono text-zinc-500 dark:text-zinc-400">
+            <span className="flex items-center gap-1.5 truncate">
+              <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+              {gpsStatus || 'GPS Ready'}
+            </span>
+            {lastFix && (
+              <span className="shrink-0 ml-2">
+                ±{Math.round(lastFix.accuracy_m)}m
+              </span>
+            )}
           </div>
         )}
       </AppCard>
 
-      <AppModal
-        isOpen={showModal}
-        onClose={() => setShowModal(false)}
-        title="Upload Entry Register Photo"
-        subtitle="Capture a clear photo of the branch register before confirming check-in."
-        width={480}
-        footer={
-          <div className="flex gap-3 w-full">
-            {photoPreview ? (
-              <>
-                <Button
-                  variant="secondary"
-                  size="lg"
-                  label="Retake"
-                  width="38%"
-                  onClick={() => setPhotoPreview(null)}
-                />
-                <Button
-                  variant="primary"
-                  size="lg"
-                  label="Confirm & Check In"
-                  width="62%"
-                  isLoading={processing}
-                  isDisabled={processing}
-                  onClick={() => handleAction('CHECK IN')}
-                />
-              </>
-            ) : (
-              <Button
-                variant="primary"
-                size="lg"
-                width="100%"
-                label="Capture Photo"
-                icon={<Camera className="w-5 h-5" />}
-                onClick={capture}
-              />
-            )}
-          </div>
-        }
-      >
-        <div className="flex flex-col items-center">
-          {photoPreview ? (
-            <div className="w-full relative rounded-xl overflow-hidden border border-zinc-300 dark:border-white/20 bg-zinc-950">
-              <img src={photoPreview} alt="Captured" className="w-full h-auto object-cover" />
-            </div>
-          ) : (
-            <div className="w-full relative rounded-xl overflow-hidden bg-black border border-zinc-300 dark:border-white/20">
-              <Webcam
-                audio={false}
-                ref={webcamRef}
-                screenshotFormat="image/jpeg"
-                videoConstraints={{ facingMode, width: { ideal: 720 }, height: { ideal: 720 } }}
-                className="w-full h-auto object-cover"
-              />
-              <div className="absolute top-2.5 right-2.5">
-                <IconButton
-                  variant="secondary"
-                  size="sm"
-                  label="Flip Camera"
-                  tooltip="Flip Camera"
-                  icon={<RefreshCcw className="w-4 h-4" />}
-                  onClick={() => setFacingMode((prev) => (prev === 'user' ? 'environment' : 'user'))}
-                />
-              </div>
-            </div>
-          )}
-        </div>
-      </AppModal>
+      <div className="flex justify-center">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          icon={<RefreshCw className="w-3.5 h-3.5" />}
+          label="Refresh Status"
+          onClick={fetchMe}
+        />
+      </div>
     </div>
   );
 };

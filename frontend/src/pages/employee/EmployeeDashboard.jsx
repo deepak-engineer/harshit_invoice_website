@@ -5,8 +5,10 @@ import { IconButton } from '@astryxdesign/core/IconButton';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Selector } from '@astryxdesign/core/Selector';
 import { PageHeader, StatCard, AppCard, StatusBadge, AppModal, LoadingView, EmptyView } from '../../components/ui/AstryxUI';
-import api from '../../utils/api';
-import { holidays2026 } from '../../utils/holidays2026';
+import api, { v1Api } from '../../utils/api';
+import { INDIAN_STATES } from '../../utils/indianStates';
+import { formatINR, formatIstDateTime, toIstDate } from '@crons/shared';
+import toast from 'react-hot-toast';
 
 const SITE_STATUS_OPTIONS = [
     { value: '', label: 'Select' },
@@ -17,14 +19,14 @@ const SITE_STATUS_OPTIONS = [
 
 const STATE_OPTIONS = [
     { value: '', label: 'All States' },
-    ...Object.keys(holidays2026).sort().map((state) => ({ value: state, label: state })),
+    ...INDIAN_STATES.map((state) => ({ value: state, label: state })),
 ];
 
 const EmployeeDashboard = () => {
     const [stats, setStats] = useState(null);
     const [loading, setLoading] = useState(true);
     const [siteStatus, setSiteStatus] = useState('N/A');
-    const [requirements, setRequirements] = useState('');
+    const [requirements] = useState('');
     const [updating, setUpdating] = useState(false);
     const [reportingSiteId, setReportingSiteId] = useState(null);
 
@@ -47,17 +49,20 @@ const EmployeeDashboard = () => {
     const fetchStats = async () => {
         try {
             const [meRes, attRes] = await Promise.all([
-                api.get('/me'),
-                api.get('/me/attendance'),
+                v1Api.get('/me'),
+                v1Api.get('/me/attendance', { params: { per_page: 20 } }),
             ]);
+
+            const records = Array.isArray(attRes.data?.data) ? attRes.data.data : [];
+            const todayIst = toIstDate(new Date());
+            const todayRec = records.find((r) => r.status === 'OPEN') || records.find((r) => r.attendance_date === todayIst) || null;
 
             setStats({
                 employee: meRes.data,
-                today: attRes.data.today,
+                today: todayRec,
             });
-            if (meRes.data.site) {
-                setSiteStatus(meRes.data.site.operational_status || 'N/A');
-                setRequirements(meRes.data.site.requirements_note || '');
+            if (meRes.data.sites && meRes.data.sites.length > 0) {
+                setSiteStatus(meRes.data.sites[0].operational_status || 'N/A');
             }
         } catch (error) {
             console.error('Error fetching employee dashboard', error);
@@ -79,8 +84,15 @@ const EmployeeDashboard = () => {
 
     const fetchSites = async () => {
         try {
-            const res = await api.get(`/me/sites?search=${encodeURIComponent(debouncedSearch)}&state=${encodeURIComponent(searchState)}`);
-            setAvailableSites(res.data);
+            const res = await v1Api.get('/me/sites', {
+                params: {
+                    tab: 'free',
+                    search: debouncedSearch || undefined,
+                    state: searchState || undefined,
+                    per_page: 25,
+                },
+            });
+            setAvailableSites(Array.isArray(res.data?.data) ? res.data.data : []);
         } catch (error) {
             console.error('Error fetching sites', error);
         }
@@ -93,11 +105,12 @@ const EmployeeDashboard = () => {
     const handleAssignSite = async (siteId) => {
         setIsAssigning(true);
         try {
-            await api.post('/me/assign-site', { site_id: siteId });
+            const res = await v1Api.post(`/me/sites/${siteId}/claim`, {});
+            toast.success(res.data?.message || 'Site claimed successfully!');
             await fetchStats();
             await fetchSites();
         } catch (error) {
-            alert(error.response?.data?.error || 'Failed to pick site.');
+            toast.error(error?.response?.data?.error?.message || 'Failed to pick site.');
         } finally {
             setIsAssigning(false);
         }
@@ -106,12 +119,12 @@ const EmployeeDashboard = () => {
     const handleUnassignSite = async (siteId) => {
         setIsAssigning(true);
         try {
-            await api.post('/me/unassign-site', { site_id: siteId });
-            alert('Site un-picked successfully!');
+            const res = await v1Api.post(`/me/sites/${siteId}/release`, {});
+            toast.success(res.data?.message || 'Site released!');
             await fetchStats();
             await fetchSites();
         } catch (error) {
-            alert('Failed to un-pick site.');
+            toast.error(error?.response?.data?.error?.message || 'Failed to release site.');
         } finally {
             setIsAssigning(false);
         }
@@ -145,29 +158,11 @@ const EmployeeDashboard = () => {
 
     const fetchSalaryReport = async (month, year) => {
         try {
-            const res = await api.get(`/me/salary-report?month=${month.toString().padStart(2, '0')}&year=${year}`);
-
-            const data = res.data;
-            const mStr = month.toString().padStart(2, '0');
-            let holDays = 0;
-
-            if (data.state && holidays2026[data.state]) {
-                holidays2026[data.state].forEach((hDate) => {
-                    if (hDate.startsWith(`${mStr}-`)) {
-                        const day = parseInt(hDate.split('-')[1], 10);
-                        const d = new Date(year, month - 1, day);
-                        if (d.getDay() !== 0) {
-                            holDays++;
-                        }
-                    }
-                });
-            }
-            data.holiday_days = holDays;
-            data.total_salary += holDays * data.daily_salary;
-
-            setSalaryReportModal((prev) => ({ ...prev, data, loading: false }));
+            const ym = `${year}-${month.toString().padStart(2, '0')}`;
+            const res = await v1Api.get('/me/salary', { params: { month: ym } });
+            setSalaryReportModal((prev) => ({ ...prev, data: res.data, loading: false }));
         } catch (err) {
-            alert('Failed to load salary report');
+            toast.error(err?.response?.data?.error?.message || 'Failed to load salary report');
             setSalaryReportModal((prev) => ({ ...prev, loading: false }));
         }
     };
@@ -224,15 +219,15 @@ const EmployeeDashboard = () => {
                 />
                 <StatCard
                     label="Daily Salary"
-                    value={`₹${employee.daily_salary}`}
+                    value={formatINR(employee.daily_salary_paise ?? 0)}
                     icon={IndianRupee}
                     hint="Rate"
                 />
                 <StatCard
                     label="Check In Time"
-                    value={today?.check_in_time ? new Date(today.check_in_time).toLocaleTimeString() : '--:--'}
+                    value={today?.check_in_time ? formatIstDateTime(`${today.check_in_time.replace(' ', 'T')}Z`) : '--:--'}
                     icon={Clock}
-                    hint="Today"
+                    hint="IST"
                 />
             </div>
 
@@ -482,59 +477,84 @@ const EmployeeDashboard = () => {
                                         Total
                                     </div>
                                     <div className="font-mono text-xl font-black text-[#3E0F8D] dark:text-zinc-50">
-                                        ₹{salaryReportModal.data.total_salary.toFixed(2)}
+                                        {formatINR(salaryReportModal.data.net_salary_paise ?? salaryReportModal.data.total_salary_paise ?? 0)}
                                     </div>
                                 </div>
                             </div>
 
-                            {salaryReportModal.data.state && (
-                                <div className="text-xs font-mono text-zinc-500 dark:text-zinc-400 text-center">
-                                    Holidays calculated for:{' '}
-                                    <strong className="text-zinc-800 dark:text-zinc-200">
-                                        {salaryReportModal.data.state}
-                                    </strong>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs font-mono">
+                                <div className="px-3.5 py-2.5 rounded-xl border border-zinc-200/80 dark:border-white/10 bg-zinc-50/70 dark:bg-white/[0.02] flex justify-between">
+                                    <span className="text-zinc-500">Gross Salary</span>
+                                    <span className="font-bold text-zinc-900 dark:text-zinc-100">
+                                        {formatINR(salaryReportModal.data.gross_salary_paise ?? 0)}
+                                    </span>
                                 </div>
-                            )}
+                                <div className="px-3.5 py-2.5 rounded-xl border border-zinc-200/80 dark:border-white/10 bg-zinc-50/70 dark:bg-white/[0.02] flex justify-between">
+                                    <span className="text-zinc-500">Adjustments</span>
+                                    <span className="font-bold text-zinc-900 dark:text-zinc-100">
+                                        {formatINR(salaryReportModal.data.adjustments_paise ?? 0)}
+                                    </span>
+                                </div>
+                                <div className="px-3.5 py-2.5 rounded-xl border border-zinc-200/80 dark:border-white/10 bg-zinc-50/70 dark:bg-white/[0.02] flex justify-between">
+                                    <span className="text-zinc-500">Approved Reimbursements</span>
+                                    <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                                        {formatINR(salaryReportModal.data.approved_reimbursements_paise ?? 0)}
+                                    </span>
+                                </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-zinc-500 dark:text-zinc-400">
+                                <span>
+                                    {salaryReportModal.data.holiday_state_code
+                                        ? `Holidays (${salaryReportModal.data.holiday_state_code})`
+                                        : 'No holiday state set'}
+                                    {salaryReportModal.data.as_of ? ` • As of ${salaryReportModal.data.as_of}` : ''}
+                                </span>
+                                <StatusBadge
+                                    status={salaryReportModal.data.is_locked ? 'LOCKED' : 'OPEN'}
+                                    label={salaryReportModal.data.is_locked ? 'LOCKED SNAPSHOT' : 'LIVE ESTIMATE'}
+                                />
+                            </div>
 
                             <div className="border border-zinc-200/80 dark:border-white/10 rounded-xl overflow-hidden bg-white dark:bg-black/20">
                                 <table className="w-full text-left text-sm">
                                     <thead className="bg-zinc-50 dark:bg-white/[0.03] border-b border-zinc-200/80 dark:border-white/10 font-mono text-xs uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                                         <tr>
-                                            <th className="px-5 py-3">Date</th>
-                                            <th className="px-5 py-3 text-right">Status</th>
+                                            <th className="px-4 py-3">Date</th>
+                                            <th className="px-4 py-3">Reason</th>
+                                            <th className="px-4 py-3 text-right">Earned</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-zinc-200/60 dark:divide-white/5">
-                                        {salaryReportModal.data.records.length > 0 ? (
-                                            salaryReportModal.data.records.map((r, i) => (
+                                        {(salaryReportModal.data.days || []).length > 0 ? (
+                                            salaryReportModal.data.days.map((d) => (
                                                 <tr
-                                                    key={i}
+                                                    key={d.date}
                                                     className="hover:bg-zinc-50/70 dark:hover:bg-white/[0.02] transition-colors"
                                                 >
-                                                    <td className="px-5 py-3 font-medium text-zinc-800 dark:text-zinc-200">
-                                                        {new Date(r.attendance_date).toLocaleDateString('en-GB', {
-                                                            day: 'numeric',
-                                                            month: 'short',
-                                                            year: 'numeric',
-                                                        })}
+                                                    <td className="px-4 py-2.5 font-medium text-zinc-800 dark:text-zinc-200">
+                                                        {d.date} ({d.day_of_week})
+                                                        {d.holiday_name ? (
+                                                            <span className="block text-[11px] text-blue-600 dark:text-blue-400">
+                                                                {d.holiday_name}
+                                                            </span>
+                                                        ) : null}
                                                     </td>
-                                                    <td className="px-5 py-3 text-right">
-                                                        <StatusBadge status={r.status} />
+                                                    <td className="px-4 py-2.5">
+                                                        <StatusBadge status={d.reason_code} />
+                                                    </td>
+                                                    <td className="px-4 py-2.5 text-right font-mono font-semibold text-zinc-900 dark:text-zinc-100">
+                                                        {formatINR(d.earned_paise ?? 0)}
                                                     </td>
                                                 </tr>
                                             ))
                                         ) : (
                                             <tr>
                                                 <td
-                                                    colSpan="2"
+                                                    colSpan="3"
                                                     className="px-5 py-8 text-center text-zinc-400 italic"
                                                 >
-                                                    No attendance records found for{' '}
-                                                    {new Date(salaryReportModal.year, salaryReportModal.month - 1).toLocaleString(
-                                                        'default',
-                                                        { month: 'long', year: 'numeric' },
-                                                    )}
-                                                    .
+                                                    No payable days within range for {salaryReportModal.data.month}.
                                                 </td>
                                             </tr>
                                         )}

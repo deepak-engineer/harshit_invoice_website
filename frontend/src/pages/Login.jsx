@@ -1,6 +1,6 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, Lock, User, Mail, Camera, RefreshCcw, ArrowLeft, ShieldCheck } from 'lucide-react';
+import { Eye, EyeOff, Lock, User, Mail, RefreshCcw, ArrowLeft, ShieldCheck } from 'lucide-react';
 import { Theme } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';
 import { Button } from '@astryxdesign/core/Button';
@@ -10,9 +10,7 @@ import { InputGroup } from '@astryxdesign/core/InputGroup';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
-import api from '../utils/api';
+import { v1Api, ensureCsrfToken } from '../utils/api';
 import CronsLogo from '../components/CronsLogo';
 import ShootingStars from '../components/ShootingStars';
 
@@ -21,25 +19,29 @@ const Login = () => {
   const [password, setPassword] = useState('');
   const [showOtpScreen, setShowOtpScreen] = useState(false);
   const [otp, setOtp] = useState('');
-  const [tempUserId, setTempUserId] = useState(null);
+  const [otpEmail, setOtpEmail] = useState('');
   const [isResending, setIsResending] = useState(false);
 
-  const [role, setRole] = useState('employee');
+  const forceChangeFromQuery =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('forcePasswordChange') === '1';
+
+  const [mustChangePassword, setMustChangePassword] = useState(forceChangeFromQuery);
+  const [currentPasswordInput, setCurrentPasswordInput] = useState('');
+  const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
+
+  const [role, setRole] = useState(forceChangeFromQuery ? 'admin' : 'employee');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  // Optional photo capture state preserved cleanly
-  const [showPhotoModal, setShowPhotoModal] = useState(false);
-  const [showCamera, setShowCamera] = useState(false);
-  const [facingMode, setFacingMode] = useState('user');
-  const videoRef = useRef(null);
-  const [stream, setStream] = useState(null);
-  const [cameraStatus, setCameraStatus] = useState('');
-  const [isProcessingFace, setIsProcessingFace] = useState(false);
-
   const navigate = useNavigate();
+
+  useEffect(() => {
+    ensureCsrfToken().catch(() => {});
+  }, []);
 
   const handleRoleChange = (nextRole) => {
     setRole(nextRole);
@@ -55,28 +57,71 @@ const Login = () => {
 
     try {
       if (role === 'employee') {
-        const res = await api.post('/send-login-otp', { email: username });
+        const normalizedEmail = username.trim().toLowerCase();
+        const res = await v1Api.post('/auth/otp/request', { email: normalizedEmail });
         if (res.data.requires_otp) {
-          setTempUserId(res.data.emp_id);
+          setOtpEmail(normalizedEmail);
           setSuccess(res.data.message);
           setShowOtpScreen(true);
         }
       } else {
-        const res = await api.post('/login', { username, password, role });
+        const res = await v1Api.post('/auth/login', {
+          username: username.trim(),
+          password,
+          platform: 'web',
+        });
         if (res.data.role === 'admin') {
           if (res.data.is_super_admin) localStorage.setItem('is_super_admin', 'true');
           else localStorage.setItem('is_super_admin', 'false');
+
+          if (res.data.must_change_password) {
+            setCurrentPasswordInput(password);
+            setMustChangePassword(true);
+            setSuccess('Please replace your temporary password before continuing.');
+            return;
+          }
           navigate('/admin/dashboard');
         }
       }
     } catch (err) {
+      const apiMsg = err.response?.data?.error?.message || err.response?.data?.error;
       if (err.response?.status === 429) {
-        setError('Too many failed attempts. Please try again in 15 minutes.');
+        setError(apiMsg || 'Too many failed attempts. Please try again later.');
       } else if (err.response?.status === 403) {
-        setError(err.response?.data?.error || 'Account is inactive.');
+        setError(apiMsg || 'Account is inactive.');
       } else {
-        setError(err.response?.data?.error || 'Invalid credentials or email not found.');
+        setError(apiMsg || 'Invalid credentials.');
       }
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleForcePasswordChange = async (e) => {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+
+    if (newPasswordInput.length < 10) {
+      setError('New password must be at least 10 characters long.');
+      return;
+    }
+    if (newPasswordInput !== confirmPasswordInput) {
+      setError('New password and confirmation do not match.');
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      await v1Api.post('/auth/change-password', {
+        current_password: currentPasswordInput,
+        new_password: newPasswordInput,
+      });
+      setMustChangePassword(false);
+      navigate('/admin/dashboard');
+    } catch (err) {
+      const apiMsg = err.response?.data?.error?.message || err.response?.data?.error;
+      setError(apiMsg || 'Failed to update password.');
     } finally {
       setIsLoading(false);
     }
@@ -88,15 +133,20 @@ const Login = () => {
     setSuccess('');
     setIsLoading(true);
     try {
-      const res = await api.post('/verify-login-otp', { emp_id: tempUserId, otp });
-      if (res.data.success) {
+      const res = await v1Api.post('/auth/otp/verify', {
+        email: otpEmail,
+        otp: otp.trim(),
+        platform: 'web',
+      });
+      if (res.data.authenticated) {
         setSuccess('Login successful!');
         setTimeout(() => {
           navigate('/employee/dashboard');
         }, 700);
       }
     } catch (err) {
-      setError(err.response?.data?.error || 'Verification failed');
+      const apiMsg = err.response?.data?.error?.message || err.response?.data?.error;
+      setError(apiMsg || 'Verification failed');
     } finally {
       setIsLoading(false);
     }
@@ -107,77 +157,13 @@ const Login = () => {
     setSuccess('');
     setIsResending(true);
     try {
-      const res = await api.post('/resend-email-otp', { emp_id: tempUserId });
+      const res = await v1Api.post('/auth/otp/request', { email: otpEmail });
       setSuccess(res.data.message);
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to resend OTP');
+      const apiMsg = err.response?.data?.error?.message || err.response?.data?.error;
+      setError(apiMsg || 'Failed to resend OTP');
     } finally {
       setIsResending(false);
-    }
-  };
-
-  const stopCamera = () => {
-    if (stream) {
-      stream.getTracks().forEach((track) => track.stop());
-      setStream(null);
-    }
-    setShowCamera(false);
-  };
-
-  const startCamera = async (mode = 'user') => {
-    setFacingMode(mode);
-    setShowPhotoModal(false);
-    setShowCamera(true);
-    setCameraStatus('Initializing camera...');
-    try {
-      const mediaStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: mode } });
-      setStream(mediaStream);
-      if (videoRef.current) {
-        videoRef.current.srcObject = mediaStream;
-      }
-      setCameraStatus('Position yourself clearly in the frame');
-    } catch (err) {
-      console.error(err);
-      setCameraStatus('Failed to access camera.');
-    }
-  };
-
-  const switchCamera = async () => {
-    const newMode = facingMode === 'user' ? 'environment' : 'user';
-    setFacingMode(newMode);
-    if (stream) {
-      stream.getTracks().forEach((track) => track.stop());
-    }
-    setCameraStatus('Switching camera...');
-    try {
-      const mediaStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: newMode } });
-      setStream(mediaStream);
-      if (videoRef.current) {
-        videoRef.current.srcObject = mediaStream;
-      }
-      setCameraStatus('Position yourself clearly in the frame');
-    } catch (err) {
-      console.error(err);
-      setCameraStatus('Failed to switch camera.');
-    }
-  };
-
-  const captureFace = async () => {
-    if (!videoRef.current) return;
-    setIsProcessingFace(true);
-    setCameraStatus('Capturing photo...');
-    try {
-      const canvas = document.createElement('canvas');
-      canvas.width = videoRef.current.videoWidth;
-      canvas.height = videoRef.current.videoHeight;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(videoRef.current, 0, 0);
-      stopCamera();
-    } catch (err) {
-      console.error(err);
-      setCameraStatus('Error occurred during capture.');
-    } finally {
-      setIsProcessingFace(false);
     }
   };
 
@@ -225,12 +211,18 @@ const Login = () => {
                 </div>
 
                 <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-white">
-                  {showOtpScreen ? 'Verify Login' : 'Welcome Back'}
+                  {mustChangePassword
+                    ? 'Set New Password'
+                    : showOtpScreen
+                      ? 'Verify Login'
+                      : 'Welcome Back'}
                 </h1>
                 <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-                  {showOtpScreen
-                    ? 'Enter the 6-digit verification code sent to your email'
-                    : 'Sign in to manage invoices, sites & attendance'}
+                  {mustChangePassword
+                    ? 'Your temporary password must be replaced before accessing the portal'
+                    : showOtpScreen
+                      ? 'Enter the 6-digit verification code sent to your email'
+                      : 'Sign in to manage invoices, sites & attendance'}
                 </p>
               </div>
 
@@ -246,7 +238,7 @@ const Login = () => {
                 </div>
               )}
 
-              {!showOtpScreen && (
+              {!showOtpScreen && !mustChangePassword && (
                 <div className="mb-6">
                   <SegmentedControl
                     value={role}
@@ -261,7 +253,67 @@ const Login = () => {
                 </div>
               )}
 
-              {showOtpScreen ? (
+              {mustChangePassword ? (
+                <form onSubmit={handleForcePasswordChange} className="space-y-4">
+                  <TextInput
+                    type="password"
+                    label="Current Temporary Password"
+                    value={currentPasswordInput}
+                    onChange={(val) => setCurrentPasswordInput(val)}
+                    placeholder="Enter temporary password"
+                    startIcon={<Lock className="w-4 h-4" />}
+                    size="lg"
+                    width="100%"
+                    isRequired
+                    autoComplete="current-password"
+                  />
+                  <TextInput
+                    type="password"
+                    label="New Password (min 10 chars)"
+                    value={newPasswordInput}
+                    onChange={(val) => setNewPasswordInput(val)}
+                    placeholder="Choose a strong password"
+                    startIcon={<Lock className="w-4 h-4" />}
+                    size="lg"
+                    width="100%"
+                    isRequired
+                    autoComplete="new-password"
+                  />
+                  <TextInput
+                    type="password"
+                    label="Confirm New Password"
+                    value={confirmPasswordInput}
+                    onChange={(val) => setConfirmPasswordInput(val)}
+                    placeholder="Re-enter new password"
+                    startIcon={<Lock className="w-4 h-4" />}
+                    size="lg"
+                    width="100%"
+                    isRequired
+                    autoComplete="new-password"
+                  />
+                  <div className="pt-1 flex gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="lg"
+                      label="Cancel"
+                      onClick={() => {
+                        setMustChangePassword(false);
+                        setError('');
+                        setSuccess('');
+                      }}
+                    />
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      size="lg"
+                      width="100%"
+                      label={isLoading ? 'Updating...' : 'Update Password'}
+                      isLoading={isLoading}
+                    />
+                  </div>
+                </form>
+              ) : showOtpScreen ? (
                 <form onSubmit={handleVerifyOtp} className="space-y-5">
                   <TextInput
                     label="Verification Code"
@@ -386,106 +438,6 @@ const Login = () => {
             </div>
           </div>
         </div>
-
-        {/* Photo Selection Dialog */}
-        <Dialog
-          isOpen={showPhotoModal}
-          onOpenChange={(open) => setShowPhotoModal(open)}
-          width={380}
-        >
-          <Layout
-            header={
-              <DialogHeader
-                title="Choose Photo Source"
-                onOpenChange={(open) => setShowPhotoModal(open)}
-              />
-            }
-            content={
-              <LayoutContent>
-                <div className="space-y-3 py-2">
-                  <Button
-                    type="button"
-                    variant="primary"
-                    width="100%"
-                    icon={<Camera className="w-4 h-4" />}
-                    label="Live Camera"
-                    onClick={() => startCamera('user')}
-                  />
-                </div>
-              </LayoutContent>
-            }
-            footer={
-              <LayoutFooter hasDivider>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  label="Cancel"
-                  onClick={() => setShowPhotoModal(false)}
-                />
-              </LayoutFooter>
-            }
-          />
-        </Dialog>
-
-        {/* Live Camera Dialog */}
-        <Dialog
-          isOpen={showCamera}
-          onOpenChange={(open) => {
-            if (!open) stopCamera();
-          }}
-          width={440}
-        >
-          <Layout
-            header={
-              <DialogHeader
-                title="Face Registration"
-                onOpenChange={(open) => {
-                  if (!open) stopCamera();
-                }}
-                endContent={
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    icon={<RefreshCcw className="w-3.5 h-3.5" />}
-                    label="Switch"
-                    onClick={switchCamera}
-                  />
-                }
-              />
-            }
-            content={
-              <LayoutContent>
-                <div className="space-y-4 py-2 text-center">
-                  <div className="rounded-xl overflow-hidden bg-black">
-                    <video
-                      ref={videoRef}
-                      autoPlay
-                      playsInline
-                      muted
-                      className="w-full h-60 object-cover"
-                    />
-                  </div>
-                  <p className="text-xs font-mono text-zinc-400">{cameraStatus}</p>
-                </div>
-              </LayoutContent>
-            }
-            footer={
-              <LayoutFooter hasDivider>
-                <Button
-                  type="button"
-                  variant="primary"
-                  width="100%"
-                  icon={<Camera className="w-4 h-4" />}
-                  label={isProcessingFace ? 'Capturing...' : 'Capture Photo'}
-                  isLoading={isProcessingFace}
-                  isDisabled={!stream}
-                  onClick={captureFace}
-                />
-              </LayoutFooter>
-            }
-          />
-        </Dialog>
       </div>
     </Theme>
   );

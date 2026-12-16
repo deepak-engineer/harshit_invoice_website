@@ -9,7 +9,7 @@ import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { Trash2, Plus, Save, ArrowLeft, Printer } from 'lucide-react';
 import api from '../../utils/api';
 import toast from 'react-hot-toast';
-import { holidays2026 } from '../../utils/holidays2026';
+import { INDIAN_STATES } from '../../utils/indianStates';
 
 // Fixed Sections Configuration
 const FIXED_SECTIONS = {
@@ -721,7 +721,7 @@ const SecurityFormEdit = () => {
                         onChange={(val) => setFormData({ ...formData, state: val })}
                         options={[
                             { value: '', label: 'Select State' },
-                            ...Object.keys(holidays2026).map((st) => ({ value: st, label: st })),
+                            ...INDIAN_STATES.map((st) => ({ value: st, label: st })),
                         ]}
                     />
                 </div>

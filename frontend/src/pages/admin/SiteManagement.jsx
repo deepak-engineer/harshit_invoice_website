@@ -1,551 +1,204 @@
-import React, { useState, useEffect } from 'react';
-import { Plus, Edit2, MapPin, Trash2, Search, Upload } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Plus, Edit2, MapPin, Trash2, Upload, UserCheck, CheckCircle2, Compass } from 'lucide-react';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
-import { Badge } from '@astryxdesign/core/Badge';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { TextArea } from '@astryxdesign/core/TextArea';
 import { Selector } from '@astryxdesign/core/Selector';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
+import toast from 'react-hot-toast';
 import {
   PageHeader,
-  AppModal,
-  LoadingView,
-  EmptyView,
+  AppCard,
+  DataTable,
+  FilterBar,
+  BulkActionBar,
+  StatusBadge,
+  ConfirmDialog,
+  ErrorState,
 } from '../../components/ui/AstryxUI';
-import api from '../../utils/api';
-import toast from 'react-hot-toast';
-import { holidays2026 } from '../../utils/holidays2026';
+import api, { v1Api } from '../../utils/api';
+import { INDIAN_STATES } from '../../utils/indianStates';
+import { bulkVerifySitePins } from '../../features/sites/api/sitesApi';
+import { VerifyLocationModal } from '../../features/sites/components/VerifyLocationModal';
+import { SiteBulkAssignModal } from '../../features/sites/components/SiteBulkAssignModal';
+import { SiteFormModal } from '../../features/sites/components/SiteFormModal';
+import { SiteBulkImportModal } from '../../features/sites/components/SiteBulkImportModal';
 
 const SiteManagement = () => {
-  const [sites, setSites] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [formData, setFormData] = useState({
-    name: '',
-    code: '',
-    address: '',
-    city: '',
-    state: '',
-    status: 'ACTIVE',
-    operational_status: '',
-    latitude: '',
-    longitude: '',
-    geofence_radius: 100,
-  });
-  const [editId, setEditId] = useState(null);
-
-  const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
-  const [bulkData, setBulkData] = useState('');
+  const queryClient = useQueryClient();
+  const [searchParams] = useSearchParams();
+  const [search, setSearch] = useState('');
+  const [stateFilter, setStateFilter] = useState('');
+  const [locFilter, setLocFilter] = useState(() => searchParams.get('location_status') || 'ALL');
+  const [onlyFree, setOnlyFree] = useState(() => searchParams.get('only_free') === 'true');
   const [selectedIds, setSelectedIds] = useState([]);
+  const [maxSitesInput, setMaxSitesInput] = useState('0');
+  const [savingCap, setSavingCap] = useState(false);
 
-  const [searchTerm, setSearchTerm] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [filteredSites, setFilteredSites] = useState([]);
-  const [activeTab, setActiveTab] = useState('All');
-  const [selectedState, setSelectedState] = useState('');
-
-  const fetchSites = async () => {
-    try {
-      const res = await api.get('/admin/sites');
-      setSites(res.data);
-    } catch {
-      toast.error('Failed to load sites');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [editModal, setEditModal] = useState({ open: false, site: null });
+  const [verifySite, setVerifySite] = useState(null);
+  const [bulkAssignOpen, setBulkAssignOpen] = useState(false);
+  const [bulkImportOpen, setBulkImportOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
   useEffect(() => {
-    fetchSites();
-  }, []);
+    if (searchParams.get('location_status')) setLocFilter(searchParams.get('location_status'));
+    if (searchParams.get('only_free') === 'true') setOnlyFree(true);
+  }, [searchParams]);
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(searchTerm);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [searchTerm]);
+  const metaQuery = useQuery({
+    queryKey: ['sitesAdminMeta', search, stateFilter, onlyFree],
+    queryFn: async () => {
+      const [sitesRes, empRes, teamRes, capRes] = await Promise.all([
+        v1Api.get('/admin/sites', { params: { per_page: 200, search: search || undefined, state: stateFilter || undefined, only_free: onlyFree ? 'true' : undefined } }),
+        api.get('/admin/employees'),
+        v1Api.get('/teams'),
+        v1Api.get('/admin/settings/site-picking'),
+      ]);
+      setMaxSitesInput(String(capRes.data?.max_active_sites_per_employee ?? 0));
+      return {
+        sites: Array.isArray(sitesRes.data?.data) ? sitesRes.data.data : [],
+        employees: Array.isArray(empRes.data) ? empRes.data : [],
+        teams: Array.isArray(teamRes.data?.data) ? teamRes.data.data : [],
+      };
+    },
+  });
 
-  useEffect(() => {
-    let result = sites;
-    if (activeTab !== 'All') {
-      result = result.filter((site) => site.operational_status === activeTab);
-    }
-    if (selectedState) {
-      result = result.filter((site) => site.state === selectedState);
-    }
-    if (debouncedSearch) {
-      const lowerSearch = debouncedSearch.toLowerCase();
-      result = result.filter(
-        (site) =>
-          (site.code && site.code.toLowerCase().includes(lowerSearch)) ||
-          (site.name && site.name.toLowerCase().includes(lowerSearch)) ||
-          (site.id && site.id.toString(16).toLowerCase().includes(lowerSearch))
-      );
-    }
-    setFilteredSites(result);
-  }, [debouncedSearch, sites, activeTab, selectedState]);
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['sitesAdminMeta'] });
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const filteredSites = useMemo(() => {
+    const list = metaQuery.data?.sites || [];
+    if (locFilter === 'ALL') return list;
+    return list.filter((s) => String(s.location_status || 'UNVERIFIED').toUpperCase() === locFilter);
+  }, [metaQuery.data, locFilter]);
+
+  const handleBulkVerify = async () => {
     try {
-      if (editId) {
-        await api.put(`/admin/sites/${editId}`, formData);
-        toast.success('Site updated successfully');
-      } else {
-        await api.post('/admin/sites', formData);
-        toast.success('Site created successfully');
-      }
-      setIsModalOpen(false);
-      fetchSites();
-    } catch (error) {
-      toast.error(error.response?.data?.error || 'Operation failed');
-    }
-  };
-
-  const handleStatusChange = async (site, newStatus) => {
-    try {
-      await api.put(`/admin/sites/${site.id}`, { ...site, operational_status: newStatus });
-      toast.success('Status updated successfully');
-      fetchSites();
-    } catch (error) {
-      toast.error(error.response?.data?.error || 'Failed to update status');
-    }
-  };
-
-  const handleDelete = async (id) => {
-    if (window.confirm('Are you sure you want to delete this site?')) {
-      try {
-        await api.delete(`/admin/sites/${id}`);
-        toast.success('Site deleted successfully');
-        fetchSites();
-      } catch (error) {
-        toast.error(error.response?.data?.error || 'Failed to delete site');
-      }
-    }
-  };
-
-  const openEdit = (site) => {
-    setFormData(site);
-    setEditId(site.id);
-    setIsModalOpen(true);
-  };
-
-  const openNew = () => {
-    setFormData({
-      name: '',
-      code: '',
-      address: '',
-      city: '',
-      state: '',
-      status: 'ACTIVE',
-      operational_status: '',
-      latitude: '',
-      longitude: '',
-      geofence_radius: 100,
-    });
-    setEditId(null);
-    setIsModalOpen(true);
-  };
-
-  const handleBulkSubmit = async (e) => {
-    e.preventDefault();
-    if (!bulkData.trim()) {
-      toast.error('Please paste some data first.');
-      return;
-    }
-
-    const lines = bulkData.trim().split(/\r?\n/);
-    const sitesToAdd = [];
-
-    lines.forEach((line) => {
-      const cols = line.split('\t');
-      if (cols.length === 0 || !cols[0].trim()) return;
-
-      const col0 = cols[0].trim().toLowerCase();
-      const col1 = (cols[1] || '').trim().toLowerCase();
-      if (col0 === 'bank name' || col1 === 'atm id' || col1 === 'branch code') return;
-
-      if (cols.length >= 7) {
-        sitesToAdd.push({
-          name: cols[0]?.trim() || '',
-          code: cols[1]?.trim() || '',
-          state: cols[4]?.trim() || '',
-          city: cols[5]?.trim() || '',
-          address: cols[6]?.trim() || '',
-        });
-      } else if (cols.length >= 2) {
-        sitesToAdd.push({
-          name: cols[0]?.trim() || '',
-          code: cols[1]?.trim() || '',
-          state: cols[2]?.trim() || '',
-          address: cols[3]?.trim() || '',
-        });
-      }
-    });
-
-    if (sitesToAdd.length === 0) {
-      toast.error('Could not parse data. Ensure it is tab-separated and contains valid rows.');
-      return;
-    }
-
-    try {
-      const res = await api.post('/admin/sites/bulk', { sites: sitesToAdd });
-      toast.success(`Successfully added ${res.data.added} sites`);
-      setIsBulkModalOpen(false);
-      setBulkData('');
-      fetchSites();
-    } catch (error) {
-      toast.error(error.response?.data?.error || 'Bulk operation failed');
-    }
-  };
-
-  const handleSelectAll = (checked) => {
-    if (checked) {
-      setSelectedIds(filteredSites.map((s) => s.id));
-    } else {
+      const res = await bulkVerifySitePins(selectedIds);
+      toast.success(`Verified ${res.verified} site(s) (${res.skipped?.length || 0} skipped missing coordinates).`);
       setSelectedIds([]);
+      refresh();
+    } catch (err) {
+      toast.error(err?.response?.data?.error?.message || 'Bulk verify failed');
     }
   };
 
-  const handleSelect = (id) => {
-    if (selectedIds.includes(id)) {
-      setSelectedIds(selectedIds.filter((selectedId) => selectedId !== id));
-    } else {
-      setSelectedIds([...selectedIds, id]);
+  const handleSaveCap = async () => {
+    const parsed = Number.parseInt(maxSitesInput, 10);
+    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 5000) {
+      toast.error('Enter 0 (unlimited) or integer <= 5000');
+      return;
+    }
+    setSavingCap(true);
+    try {
+      await v1Api.put('/admin/settings/site-picking', { max_active_sites_per_employee: parsed });
+      toast.success('Site-picking limit updated.');
+    } catch (err) {
+      toast.error(err?.response?.data?.error?.message || 'Failed');
+    } finally {
+      setSavingCap(false);
     }
   };
 
-  const handleBulkDelete = async () => {
-    if (selectedIds.length === 0) return;
-    if (window.confirm(`Are you sure you want to delete ${selectedIds.length} sites?`)) {
-      try {
-        await api.post('/admin/sites/bulk-delete', { ids: selectedIds });
-        toast.success('Sites deleted successfully');
-        setSelectedIds([]);
-        fetchSites();
-      } catch (error) {
-        toast.error(error.response?.data?.error || 'Failed to delete sites');
-      }
+  const confirmDelete = async () => {
+    try {
+      await v1Api.delete(`/admin/sites/${deleteTarget.id}`);
+      toast.success('Site deleted.');
+      setDeleteTarget(null);
+      refresh();
+    } catch (err) {
+      toast.error(err?.response?.data?.error?.message || 'Delete failed');
     }
   };
 
-  if (loading) return <LoadingView label="Loading sites..." />;
-
-  const stateFilterOptions = [
-    { value: '', label: 'All States' },
-    ...Object.keys(holidays2026).map((st) => ({ value: st, label: st })),
+  const columns = [
+    { key: 'name', header: 'Site Name', render: (s) => <span className="font-semibold">{s.name}</span> },
+    { key: 'code', header: 'Code', cellClass: 'font-mono text-xs' },
+    { key: 'state', header: 'State', render: (s) => s.state || '—' },
+    { key: 'location', header: 'Geofence Pin', render: (s) => <StatusBadge status={s.location_status || 'UNVERIFIED'} label={s.location_status === 'VERIFIED' ? `Verified (${s.geofence_radius || 150}m)` : 'Unverified'} /> },
+    { key: 'assignment', header: 'Assignment', render: (s) => <StatusBadge status={s.claimed_by_name ? 'ACTIVE' : 'OPEN'} label={s.claimed_by_name ? s.claimed_by_name : s.team_name ? `Pool: ${s.team_name}` : 'Free'} /> },
+    {
+      key: 'actions',
+      header: 'Actions',
+      headerClass: 'text-right',
+      cellClass: 'text-right whitespace-nowrap',
+      render: (s) => (
+        <div className="inline-flex items-center gap-1">
+          <Button size="sm" variant="secondary" icon={<Compass className="w-3.5 h-3.5" aria-hidden="true" />} label="Verify Pin" onClick={() => setVerifySite(s)} />
+          <IconButton variant="ghost" size="sm" label={`Edit ${s.name}`} icon={<Edit2 className="w-4 h-4" />} onClick={() => setEditModal({ open: true, site: s })} />
+          <IconButton variant="destructive" size="sm" label={`Delete ${s.name}`} icon={<Trash2 className="w-4 h-4" />} onClick={() => setDeleteTarget(s)} />
+        </div>
+      ),
+    },
   ];
 
-  const modalStateOptions = [
-    { value: '', label: 'Select State' },
-    ...Object.keys(holidays2026).map((st) => ({ value: st, label: st })),
-  ];
-
-  const opStatusOptions = [
-    { value: 'None', label: 'None' },
-    { value: 'N/A', label: 'N/A' },
-    { value: 'Panel Faulty', label: 'Panel Faulty' },
-  ];
+  if (metaQuery.isError) return <ErrorState title="Unable to load sites" message={metaQuery.error?.message} onRetry={refresh} />;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 w-full">
       <PageHeader
-        eyebrow="05 // Locations"
-        title="Site Management"
-        subtitle="Manage branch locations, ATM IDs, and operational statuses"
+        eyebrow="Sites // Geofence & Bulk Pools"
+        title="Sites"
+        subtitle="Verify geofence pins, run Nominatim geocoding, bulk-assign teams/engineers, and control self-pick caps."
         icon={MapPin}
         actions={
           <>
-            {selectedIds.length > 0 && (
-              <Button
-                variant="destructive"
-                size="md"
-                icon={<Trash2 className="w-4 h-4" />}
-                label={`Delete (${selectedIds.length})`}
-                onClick={handleBulkDelete}
-              />
-            )}
-            <Button
-              variant="secondary"
-              size="md"
-              icon={<Upload className="w-4 h-4" />}
-              label="Bulk Add (Paste)"
-              onClick={() => setIsBulkModalOpen(true)}
-            />
-            <Button
-              variant="primary"
-              size="md"
-              icon={<Plus className="w-4 h-4" />}
-              label="Add Single Site"
-              onClick={openNew}
-            />
+            <Button variant="secondary" size="sm" icon={<UserCheck className="w-4 h-4" aria-hidden="true" />} label="Bulk Assign" onClick={() => setBulkAssignOpen(true)} />
+            <Button variant="secondary" size="sm" icon={<Upload className="w-4 h-4" aria-hidden="true" />} label="Paste Import" onClick={() => setBulkImportOpen(true)} />
+            <Button variant="primary" size="sm" icon={<Plus className="w-4 h-4" aria-hidden="true" />} label="Add Site" onClick={() => setEditModal({ open: true, site: null })} />
           </>
         }
       />
 
-      <div className="rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#121216] shadow-card overflow-hidden">
-        <div className="p-4 border-b border-zinc-200/70 dark:border-white/10 bg-zinc-50/70 dark:bg-white/[0.02] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="overflow-x-auto no-scrollbar">
-            <SegmentedControl
-              value={activeTab}
-              onChange={setActiveTab}
-              label="Filter by operational status"
-              size="md"
-            >
-              {['All', 'None', 'N/A', 'Panel Faulty'].map((tab) => {
-                const count = sites.filter((s) =>
-                  tab === 'All' ? true : s.operational_status === tab
-                ).length;
-                return (
-                  <SegmentedControlItem
-                    key={tab}
-                    value={tab}
-                    label={`${tab === 'All' ? 'All Sites' : tab} (${count})`}
-                  />
-                );
-              })}
-            </SegmentedControl>
-          </div>
-
-          <div className="flex flex-col sm:flex-row gap-3 w-full lg:w-auto">
-            <div className="w-full sm:w-48">
-              <Selector
-                label="Filter by State"
-                isLabelHidden
-                value={selectedState}
-                options={stateFilterOptions}
-                onChange={setSelectedState}
-                hasSearch
-                width="100%"
-              />
-            </div>
-            <div className="w-full sm:w-64">
-              <TextInput
-                type="search"
-                label="Search sites"
-                isLabelHidden
-                value={searchTerm}
-                onChange={setSearchTerm}
-                placeholder="Search by Code or Name..."
-                startIcon={<Search className="w-4 h-4" />}
-                hasClear
-                width="100%"
-              />
-            </div>
+      <AppCard padding={3}>
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+          <span><strong>Max Active Sites / Employee:</strong> <span className="text-xs text-zinc-500">0 = unlimited</span></span>
+          <div className="flex items-center gap-2">
+            <input type="number" aria-label="Max active sites per employee" min="0" max="5000" value={maxSitesInput} onChange={(e) => setMaxSitesInput(e.target.value)} className="w-24 h-8 px-2.5 rounded-lg border border-zinc-300 dark:border-white/20 text-xs font-mono" />
+            <Button size="sm" variant="secondary" isLoading={savingCap} label="Save Cap" onClick={handleSaveCap} />
           </div>
         </div>
+      </AppCard>
 
-        <div className="w-full overflow-x-auto">
-          {filteredSites.length === 0 ? (
-            <div className="p-6">
-              <EmptyView
-                icon={<MapPin className="w-8 h-8" />}
-                title="No sites found"
-                description="Adjust your search filter or add a new site."
-              />
-            </div>
-          ) : (
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-zinc-200/70 dark:border-white/10 bg-zinc-50/60 dark:bg-white/[0.02] font-mono text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                  <th className="py-3 px-3 md:px-4 w-10">
-                    <CheckboxInput
-                      label="Select all sites"
-                      isLabelHidden
-                      size="sm"
-                      value={
-                        filteredSites.length > 0 && selectedIds.length === filteredSites.length
-                      }
-                      onChange={handleSelectAll}
-                    />
-                  </th>
-                  <th className="py-3 px-3 font-medium hidden sm:table-cell">ID</th>
-                  <th className="py-3 px-3 font-medium">Bank Name</th>
-                  <th className="py-3 px-3 font-medium">Branch Code</th>
-                  <th className="py-3 px-3 font-medium hidden md:table-cell">State</th>
-                  <th className="py-3 px-3 font-medium hidden sm:table-cell">Address</th>
-                  <th className="py-3 px-3 font-medium">Status</th>
-                  <th className="py-3 px-3 font-medium text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-200/60 dark:divide-white/8">
-                {filteredSites.map((site) => (
-                  <tr
-                    key={site.id}
-                    className={`hover:bg-zinc-50/70 dark:hover:bg-white/[0.03] transition-colors ${
-                      selectedIds.includes(site.id) ? 'bg-[#3E0F8D]/5 dark:bg-[#9564DD]/10' : ''
-                    }`}
-                  >
-                    <td className="py-3 px-3 md:px-4">
-                      <CheckboxInput
-                        label={`Select site ${site.code}`}
-                        isLabelHidden
-                        size="sm"
-                        value={selectedIds.includes(site.id)}
-                        onChange={() => handleSelect(site.id)}
-                      />
-                    </td>
-                    <td className="py-3 px-3 text-xs font-mono text-zinc-500 dark:text-zinc-400 hidden sm:table-cell">
-                      #{site.id?.toString(16).toUpperCase().padStart(4, '0')}
-                    </td>
-                    <td className="py-3 px-3 text-xs md:text-sm font-semibold text-zinc-950 dark:text-zinc-50 truncate max-w-[90px] md:max-w-none">
-                      {site.name}
-                    </td>
-                    <td className="py-3 px-3 font-mono text-xs text-zinc-600 dark:text-zinc-400">
-                      {site.code}
-                    </td>
-                    <td className="py-3 px-3 hidden md:table-cell">
-                      {site.state ? <Badge variant="purple" label={site.state} /> : '-'}
-                    </td>
-                    <td className="py-3 px-3 text-xs text-zinc-500 dark:text-zinc-400 max-w-[120px] md:max-w-xs truncate hidden sm:table-cell">
-                      {site.address}
-                    </td>
-                    <td className="py-3 px-3">
-                      <div className="min-w-[130px]">
-                        <Selector
-                          label={`Operational status for ${site.code}`}
-                          isLabelHidden
-                          size="sm"
-                          variant="secondary"
-                          value={site.operational_status || ''}
-                          placeholder="Select..."
-                          options={opStatusOptions}
-                          onChange={(val) => handleStatusChange(site, val)}
-                        />
-                      </div>
-                    </td>
-                    <td className="py-3 px-3 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <IconButton
-                          variant="ghost"
-                          size="sm"
-                          label="Edit Site"
-                          tooltip="Edit Site"
-                          icon={<Edit2 className="w-4 h-4" />}
-                          onClick={() => openEdit(site)}
-                        />
-                        <IconButton
-                          variant="destructive"
-                          size="sm"
-                          label="Delete Site"
-                          tooltip="Delete Site"
-                          icon={<Trash2 className="w-4 h-4" />}
-                          onClick={() => handleDelete(site.id)}
-                        />
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+      <FilterBar
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search branch code or name..."
+        searchLabel="Search sites"
+        hasActiveFilters={Boolean(search || stateFilter || locFilter !== 'ALL' || onlyFree)}
+        onReset={() => { setSearch(''); setStateFilter(''); setLocFilter('ALL'); setOnlyFree(false); }}
+      >
+        <div className="w-full sm:w-44">
+          <Selector label="State" isLabelHidden value={stateFilter} options={[{ value: '', label: 'All States' }, ...INDIAN_STATES.map((s) => ({ value: s, label: s }))]} onChange={(v) => setStateFilter(v || '')} hasSearch width="100%" />
         </div>
-      </div>
+        <div className="w-full sm:w-44">
+          <Selector label="Location verification" isLabelHidden value={locFilter} options={[{ value: 'ALL', label: 'All Geofences' }, { value: 'UNVERIFIED', label: 'Unverified Only' }, { value: 'VERIFIED', label: 'Verified Only' }]} onChange={(v) => setLocFilter(v || 'ALL')} width="100%" />
+        </div>
+        <CheckboxInput label="Unassigned only" value={onlyFree} onChange={setOnlyFree} />
+      </FilterBar>
 
-      {/* Add / Edit Single Site Modal */}
-      <AppModal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        title={editId ? 'Edit Site' : 'New Site'}
-        width={520}
-        footer={
-          <div className="flex justify-end gap-2.5 w-full">
-            <Button variant="secondary" label="Cancel" onClick={() => setIsModalOpen(false)} />
-            <Button type="submit" form="site-single-form" variant="primary" label="Save Site" />
-          </div>
-        }
-      >
-        <form id="site-single-form" onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <TextInput
-              label="Bank Name"
-              value={formData.name}
-              onChange={(val) => setFormData({ ...formData, name: val })}
-              isRequired
-              width="100%"
-            />
-            <TextInput
-              label="ATM ID (Branch Code)"
-              value={formData.code}
-              onChange={(val) => setFormData({ ...formData, code: val.replace(/\D/g, '') })}
-              placeholder="e.g. 1004"
-              inputMode="numeric"
-              isRequired
-              width="100%"
-            />
-          </div>
-          <TextInput
-            label="City"
-            value={formData.city || ''}
-            onChange={(val) => setFormData({ ...formData, city: val })}
-            width="100%"
-          />
-          <TextArea
-            label="Full Address"
-            value={formData.address || ''}
-            onChange={(val) => setFormData({ ...formData, address: val })}
-            placeholder="Enter full address..."
-            rows={3}
-            width="100%"
-          />
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Selector
-              label="State (For Holidays)"
-              value={formData.state || ''}
-              options={modalStateOptions}
-              onChange={(val) => setFormData({ ...formData, state: val })}
-              hasSearch
-              width="100%"
-            />
-            <Selector
-              label="Operational Status"
-              value={formData.operational_status || ''}
-              placeholder="Select..."
-              options={opStatusOptions}
-              onChange={(val) => setFormData({ ...formData, operational_status: val })}
-              width="100%"
-            />
-          </div>
-        </form>
-      </AppModal>
+      <BulkActionBar selectedCount={selectedIds.length} onClear={() => setSelectedIds([])}>
+        <Button size="sm" variant="secondary" icon={<CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />} label="Bulk Verify Pins" onClick={handleBulkVerify} />
+        <Button size="sm" variant="primary" icon={<UserCheck className="w-3.5 h-3.5" aria-hidden="true" />} label="Bulk Assign Selected" onClick={() => setBulkAssignOpen(true)} />
+      </BulkActionBar>
 
-      {/* Bulk Paste Modal */}
-      <AppModal
-        isOpen={isBulkModalOpen}
-        onClose={() => setIsBulkModalOpen(false)}
-        title="Bulk Add Sites (Excel Paste)"
-        subtitle="Standard: Name | Branch Code | State | Address  OR  HDFC: Bank Name | ATM ID | Status | Location | State | City | Address"
-        width={640}
-        footer={
-          <div className="flex justify-end gap-2.5 w-full">
-            <Button
-              variant="secondary"
-              label="Cancel"
-              onClick={() => setIsBulkModalOpen(false)}
-            />
-            <Button
-              type="submit"
-              form="site-bulk-form"
-              variant="primary"
-              label="Process & Add Sites"
-            />
-          </div>
-        }
-      >
-        <form id="site-bulk-form" onSubmit={handleBulkSubmit}>
-          <TextArea
-            label="Tab-separated site rows"
-            value={bulkData}
-            onChange={setBulkData}
-            rows={10}
-            width="100%"
-            placeholder="Delhi Hub	DEL-01	Delhi	Near Station"
-          />
-        </form>
-      </AppModal>
+      <DataTable
+        caption="Sites directory and geofences"
+        columns={columns}
+        rows={filteredSites}
+        loading={metaQuery.isLoading}
+        selectable
+        selectedIds={selectedIds}
+        onToggleRow={(id, checked) => setSelectedIds((p) => (checked ? [...new Set([...p, id])] : p.filter((x) => x !== id)))}
+        onToggleAll={(checked, all) => setSelectedIds(checked ? all : [])}
+      />
+
+      <VerifyLocationModal site={verifySite} onClose={() => setVerifySite(null)} onVerified={(closeAfter) => { refresh(); if (closeAfter) setVerifySite(null); }} />
+      <SiteBulkAssignModal isOpen={bulkAssignOpen} onClose={() => setBulkAssignOpen(false)} selectedIds={selectedIds} employees={metaQuery.data?.employees || []} teams={metaQuery.data?.teams || []} selectedState={stateFilter} debouncedSearch={search} onAssigned={refresh} />
+      <SiteFormModal isOpen={editModal.open} site={editModal.site} teams={metaQuery.data?.teams || []} onClose={() => setEditModal({ open: false, site: null })} onSaved={refresh} />
+      <SiteBulkImportModal isOpen={bulkImportOpen} onClose={() => setBulkImportOpen(false)} onImported={refresh} />
+      <ConfirmDialog isOpen={Boolean(deleteTarget)} onClose={() => setDeleteTarget(null)} onConfirm={confirmDelete} title={`Delete ${deleteTarget?.name}?`} message="Active engineer claims on this site will be released immediately." confirmLabel="Delete Site" />
     </div>
   );
 };

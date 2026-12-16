@@ -131,6 +131,38 @@
     cursor: pointer;
   }
 
+  /* WCAG 2.2 AA visible focus indicator across all keyboard-focusable controls */
+  :focus-visible {
+    outline: 2px solid #3E0F8D;
+    outline-offset: 2px;
+  }
+
+  .dark :focus-visible {
+    outline: 2px solid #E4DA72;
+    outline-offset: 2px;
+  }
+
+  /* Accessible dark subtle cluster styling matching Astryx neutral tokens */
+  .crons-cluster-badge {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    background: #3E0F8D;
+    color: #FFFFFF;
+    font-family: var(--font-mono);
+    font-weight: 700;
+    font-size: 12px;
+    border: 2px solid #FFFFFF;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  }
+
+  .dark .crons-cluster-badge {
+    background: #9564DD;
+    color: #09090B;
+    border-color: #18181B;
+  }
+
   body {
     @apply relative z-1 bg-[#FAFAFA] dark:bg-[#09090B] text-[#09090B] dark:text-[#FAFAFA] font-sans antialiased;
   }
@@ -332,6 +364,15 @@
   50% {
     opacity: 0.9;
     transform: scale(1.2);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 

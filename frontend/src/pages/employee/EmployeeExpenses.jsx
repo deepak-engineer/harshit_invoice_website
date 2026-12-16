@@ -1,248 +1,140 @@
-import React, { useState, useEffect } from 'react';
-import { Plus, Upload, Receipt, IndianRupee, Clock, CheckCircle, XCircle } from 'lucide-react';
-import { Button } from '@astryxdesign/core/Button';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { TextArea } from '@astryxdesign/core/TextArea';
-import { Selector } from '@astryxdesign/core/Selector';
-import { PageHeader, AppCard, StatusBadge, AppModal, LoadingView, EmptyView } from '../../components/ui/AstryxUI';
-import api from '../../utils/api';
+import React from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Receipt, Calendar, Hash } from 'lucide-react';
+import { formatINR } from '@crons/shared';
 import toast from 'react-hot-toast';
+import {
+  PageHeader,
+  AppCard,
+  StatusBadge,
+  EmptyState,
+  ErrorState,
+  SkeletonList,
+} from '../../components/ui/AstryxUI';
+import { fetchMyExpenses, createMyExpense } from '../../features/expenses/api/expensesApi';
+import { EmployeeExpenseForm } from '../../features/expenses/components/EmployeeExpenseForm';
 
-const CATEGORY_OPTIONS = [
-    { value: 'Travel', label: 'Travel' },
-    { value: 'Food', label: 'Food & Meals' },
-    { value: 'Material', label: 'Material / Tools' },
-    { value: 'Fuel', label: 'Fuel' },
-    { value: 'Other', label: 'Other' },
-];
+function nextIdempotencyKey() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `exp-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
 
 const EmployeeExpenses = () => {
-    const [expenses, setExpenses] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [showModal, setShowModal] = useState(false);
-    const [formData, setFormData] = useState({
-        amount: '',
-        category: 'Travel',
-        description: '',
-        receipt_photo: null
-    });
+  const queryClient = useQueryClient();
 
-    useEffect(() => {
-        fetchExpenses();
-    }, []);
+  const expensesQuery = useQuery({
+    queryKey: ['myExpenses'],
+    queryFn: fetchMyExpenses,
+  });
 
-    const fetchExpenses = async () => {
-        try {
-            const res = await api.get('/my-expenses');
-            setExpenses(res.data);
-        } catch (err) {
-            toast.error('Failed to load expenses');
-        } finally {
-            setLoading(false);
-        }
-    };
+  const createMutation = useMutation({
+    mutationFn: (payload) => createMyExpense(payload, nextIdempotencyKey()),
+    onSuccess: () => {
+      toast.success('Expense claim submitted!');
+      queryClient.invalidateQueries({ queryKey: ['myExpenses'] });
+    },
+    onError: (error) => {
+      toast.error(error?.response?.data?.error?.message || 'Failed to submit expense');
+    },
+  });
 
-    const handleFileUpload = (e) => {
-        const file = e.target.files[0];
-        if (file) {
-            const reader = new FileReader();
-            reader.onloadend = () => {
-                setFormData({ ...formData, receipt_photo: reader.result });
-            };
-            reader.readAsDataURL(file);
-        }
-    };
+  const expenses = expensesQuery.data || [];
 
-    const handleSubmit = async (e) => {
-        e.preventDefault();
-        if (!formData.amount || !formData.category) {
-            toast.error("Amount and Category are required");
-            return;
-        }
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Field Claims"
+        title="My Expenses"
+        subtitle="Submit travel, food, material, and fuel claims with optional bill numbers (no receipt uploads required)."
+        icon={Receipt}
+      />
 
-        try {
-            await api.post('/my-expenses', formData);
-            toast.success("Expense submitted successfully");
-            setShowModal(false);
-            setFormData({ amount: '', category: 'Travel', description: '', receipt_photo: null });
-            fetchExpenses();
-        } catch (err) {
-            toast.error("Failed to submit expense");
-        }
-    };
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 order-2 lg:order-1">
+          <AppCard padding={0} className="overflow-hidden">
+            <div className="p-5 border-b border-zinc-200/70 dark:border-white/10 flex justify-between items-center bg-zinc-50/60 dark:bg-white/[0.02]">
+              <h2 className="font-display font-bold text-lg text-zinc-950 dark:text-zinc-50">
+                Recent Submissions
+              </h2>
+              <span className="font-mono text-xs text-zinc-500 dark:text-zinc-400">
+                {expenses.length} Records
+              </span>
+            </div>
 
-    const getStatusIcon = (status) => {
-        if (status === 'APPROVED') return <CheckCircle className="w-3.5 h-3.5" />;
-        if (status === 'REJECTED') return <XCircle className="w-3.5 h-3.5" />;
-        return <Clock className="w-3.5 h-3.5" />;
-    };
-
-    return (
-        <div className="space-y-6 w-full">
-            <PageHeader
-                eyebrow="Employee Portal"
-                title="My Expenses"
-                subtitle="Submit field reimbursements and attach bill or receipt photos."
-                icon={Receipt}
-                actions={
-                    <Button
-                        variant="primary"
-                        size="md"
-                        label="Add Expense"
-                        icon={<Plus className="w-4 h-4" />}
-                        onClick={() => setShowModal(true)}
-                    />
-                }
-            />
-
-            {loading ? (
-                <LoadingView label="Loading expenses..." />
-            ) : expenses.length === 0 ? (
-                <EmptyView
-                    icon={<Receipt className="w-10 h-10 text-zinc-400" />}
-                    title="No expenses submitted yet"
-                    description='Click "Add Expense" to submit your first travel, fuel, or material claim.'
-                    actionLabel="Add Expense"
-                    onAction={() => setShowModal(true)}
+            {expensesQuery.isLoading ? (
+              <div className="p-5">
+                <SkeletonList count={4} />
+              </div>
+            ) : expensesQuery.isError ? (
+              <div className="p-5">
+                <ErrorState
+                  title="Could not load expenses"
+                  error={expensesQuery.error}
+                  onRetry={() => expensesQuery.refetch()}
                 />
+              </div>
+            ) : expenses.length === 0 ? (
+              <div className="p-6">
+                <EmptyState
+                  icon={Receipt}
+                  title="No expense claims yet"
+                  description="Use the form on this page to submit your first reimbursement claim."
+                />
+              </div>
             ) : (
-                <div className="grid gap-4 sm:grid-cols-2">
-                    {expenses.map((exp) => (
-                        <AppCard key={exp.id} padding={5} className="flex flex-col">
-                            <div className="flex justify-between items-start gap-3 mb-3">
-                                <div>
-                                    <div className="font-display font-bold text-zinc-950 dark:text-zinc-50 text-xl flex items-center">
-                                        <IndianRupee className="w-4 h-4 mr-0.5 text-zinc-500" />
-                                        <span className="font-mono">{parseFloat(exp.amount).toFixed(2)}</span>
-                                    </div>
-                                    <div className="font-mono text-xs uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mt-0.5">
-                                        {exp.category}
-                                    </div>
-                                </div>
-                                <StatusBadge
-                                    status={exp.status}
-                                    icon={getStatusIcon(exp.status)}
-                                />
-                            </div>
-                            {exp.description && (
-                                <p className="text-sm text-zinc-600 dark:text-zinc-300 mb-3 bg-zinc-50 dark:bg-white/[0.03] p-3 rounded-xl border border-zinc-200/70 dark:border-white/10">
-                                    {exp.description}
-                                </p>
-                            )}
-                            <div className="mt-auto pt-3 border-t border-zinc-200/70 dark:border-white/10 flex justify-between items-center text-xs text-zinc-500 dark:text-zinc-400">
-                                <span className="font-mono">
-                                    {new Date(exp.expense_date).toLocaleDateString('en-GB')}
-                                </span>
-                                {exp.receipt_photo && (
-                                    <span className="text-[#3E0F8D] dark:text-[#9564DD] font-semibold flex items-center">
-                                        <Receipt className="w-3.5 h-3.5 mr-1" /> Receipt Attached
-                                    </span>
-                                )}
-                            </div>
-                        </AppCard>
-                    ))}
-                </div>
-            )}
-
-            <AppModal
-                isOpen={showModal}
-                onClose={() => setShowModal(false)}
-                title="New Expense"
-                subtitle="Enter amount, category, and attach a bill receipt."
-                width={480}
-                footer={
-                    <div className="flex justify-end gap-2.5 w-full">
-                        <Button
-                            variant="secondary"
-                            size="md"
-                            label="Cancel"
-                            onClick={() => setShowModal(false)}
-                        />
-                        <Button
-                            type="submit"
-                            form="employee-expense-form"
-                            variant="primary"
-                            size="md"
-                            label="Submit Expense"
-                        />
-                    </div>
-                }
-            >
-                <form id="employee-expense-form" onSubmit={handleSubmit} className="space-y-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div>
-                            <label className="block text-xs font-mono uppercase tracking-wider font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
-                                Amount (₹)
-                            </label>
-                            <input
-                                type="number"
-                                required
-                                min="1"
-                                step="0.01"
-                                value={formData.amount}
-                                onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
-                                placeholder="0.00"
-                                className="w-full h-10 px-3 border border-zinc-200 dark:border-white/15 bg-zinc-50 dark:bg-zinc-900 rounded-lg focus:border-zinc-900 dark:focus:border-white/40 outline-none font-mono font-bold text-zinc-900 dark:text-white"
-                            />
-                        </div>
-                        <div>
-                            <Selector
-                                label="Category"
-                                size="lg"
-                                width="100%"
-                                value={formData.category}
-                                onChange={(val) => setFormData({ ...formData, category: val || 'Travel' })}
-                                options={CATEGORY_OPTIONS}
-                            />
-                        </div>
-                    </div>
-
-                    <TextArea
-                        label="Description"
-                        rows={2}
-                        width="100%"
-                        value={formData.description}
-                        onChange={(val) => setFormData({ ...formData, description: val })}
-                        placeholder="Where or why was this spent?"
-                    />
-
-                    <div>
-                        <label className="block text-xs font-mono uppercase tracking-wider font-semibold text-zinc-700 dark:text-zinc-300 mb-2">
-                            Receipt / Bill Photo
-                        </label>
-
-                        {!formData.receipt_photo ? (
-                            <label className="flex flex-col items-center justify-center p-6 border border-dashed border-zinc-300 dark:border-white/20 rounded-xl bg-zinc-50/70 dark:bg-white/[0.02] hover:border-zinc-900 dark:hover:border-white/40 transition-all text-zinc-500 dark:text-zinc-400 cursor-pointer w-full">
-                                <Upload className="w-8 h-8 mb-2.5" />
-                                <span className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">
-                                    Upload File or Take Photo
-                                </span>
-                                <span className="text-xs text-zinc-400 mt-0.5">PNG, JPG receipts</span>
-                                <input type="file" accept="image/*" className="hidden" onChange={handleFileUpload} />
-                            </label>
-                        ) : (
-                            <div className="relative rounded-xl border border-zinc-200 dark:border-white/15 bg-zinc-50 dark:bg-zinc-900 p-2">
-                                <img
-                                    src={formData.receipt_photo}
-                                    alt="Receipt"
-                                    className="w-full max-h-48 object-contain rounded-lg"
-                                />
-                                <div className="absolute top-2 right-2">
-                                    <IconButton
-                                        variant="destructive"
-                                        size="sm"
-                                        label="Remove receipt photo"
-                                        icon={<XCircle className="w-4 h-4" />}
-                                        onClick={() => setFormData({ ...formData, receipt_photo: null })}
-                                    />
-                                </div>
-                            </div>
+              <div className="divide-y divide-zinc-200/60 dark:divide-white/8">
+                {expenses.map((exp) => (
+                  <div
+                    key={exp.id}
+                    className="p-5 hover:bg-zinc-50/70 dark:hover:bg-white/[0.02] transition-colors flex flex-col sm:flex-row justify-between gap-4"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2.5 mb-1.5">
+                        <span className="font-display font-semibold text-sm text-zinc-950 dark:text-zinc-50">
+                          {exp.category}
+                        </span>
+                        <StatusBadge status={exp.status || 'PENDING'} />
+                        {exp.bill_number && (
+                          <span className="inline-flex items-center gap-1 text-xs font-mono px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-white/[0.06] text-zinc-700 dark:text-zinc-300">
+                            <Hash className="w-3 h-3" aria-hidden="true" />
+                            {exp.bill_number}
+                          </span>
                         )}
+                      </div>
+                      {exp.description && (
+                        <p className="text-sm text-zinc-600 dark:text-zinc-300 mb-2 bg-zinc-50 dark:bg-white/[0.03] p-2.5 rounded-xl border border-zinc-200/70 dark:border-white/10">
+                          {exp.description}
+                        </p>
+                      )}
+                      <div className="flex items-center font-mono text-xs text-zinc-500 dark:text-zinc-400">
+                        <Calendar className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                        {exp.expense_date}
+                      </div>
                     </div>
-                </form>
-            </AppModal>
+
+                    <div className="sm:text-right shrink-0">
+                      <div className="font-display font-bold text-xl text-zinc-950 dark:text-zinc-50">
+                        {formatINR(exp.amount_paise ?? 0)}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </AppCard>
         </div>
-    );
+
+        <div className="order-1 lg:order-2">
+          <EmployeeExpenseForm
+            isSubmitting={createMutation.isPending}
+            onSubmitExpense={(payload) => createMutation.mutateAsync(payload)}
+          />
+        </div>
+      </div>
+    </div>
+  );
 };
 
 export default EmployeeExpenses;

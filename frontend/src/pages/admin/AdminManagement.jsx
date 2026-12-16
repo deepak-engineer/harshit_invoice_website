@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
-import { Plus, Shield, ShieldOff, Key, Users } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Plus, Shield, ShieldOff, Key, Users, Copy, Check } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Badge } from '@astryxdesign/core/Badge';
+import { Banner } from '@astryxdesign/core/Banner';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { PageHeader, AppModal, LoadingView } from '../../components/ui/AstryxUI';
@@ -13,18 +14,16 @@ const AdminManagement = () => {
   const [admins, setAdmins] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [currentAdmin, setCurrentAdmin] = useState(null);
+  const [resetTarget, setResetTarget] = useState(null);
+  const [issuedSecret, setIssuedSecret] = useState(null);
+  const [copied, setCopied] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [formData, setFormData] = useState({
     username: '',
-    password: '',
     is_super_admin: false,
   });
 
-  useEffect(() => {
-    fetchAdmins();
-  }, []);
-
-  const fetchAdmins = async () => {
+  const fetchAdmins = useCallback(async () => {
     try {
       const res = await api.get('/superadmin/admins');
       setAdmins(res.data);
@@ -33,7 +32,11 @@ const AdminManagement = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    fetchAdmins();
+  }, [fetchAdmins]);
 
   const handleToggleStatus = async (id, currentStatus) => {
     try {
@@ -45,46 +48,63 @@ const AdminManagement = () => {
     }
   };
 
-  const handleSubmit = async (e) => {
+  const handleCreateAdmin = async (e) => {
     e.preventDefault();
+    setSubmitting(true);
     try {
-      if (currentAdmin) {
-        if (formData.password) {
-          await api.put(`/superadmin/admins/${currentAdmin.id}/password`, {
-            password: formData.password,
-          });
-          toast.success('Admin password updated successfully');
-        } else {
-          toast.error('Password is required to update');
-          return;
-        }
-      } else {
-        await api.post('/superadmin/admins', {
-          username: formData.username,
-          password: formData.password,
-          is_super_admin: formData.is_super_admin ? 1 : 0,
-        });
-        toast.success('Admin added successfully');
-      }
+      const res = await api.post('/superadmin/admins', {
+        username: formData.username.trim(),
+        is_super_admin: formData.is_super_admin ? 1 : 0,
+      });
       setIsModalOpen(false);
+      setIssuedSecret({
+        username: formData.username.trim(),
+        temporaryPassword: res.data.temporary_password,
+        mode: 'created',
+      });
+      setCopied(false);
       fetchAdmins();
     } catch (error) {
-      toast.error(error.response?.data?.error || 'Failed to save admin');
+      toast.error(error.response?.data?.error || 'Failed to create admin');
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const openModal = (admin = null) => {
-    if (admin) {
-      setCurrentAdmin(admin);
-      setFormData({
-        username: admin.username,
-        password: admin.plain_password || '',
-        is_super_admin: admin.is_super_admin == 1,
+  const handleConfirmResetPassword = async () => {
+    if (!resetTarget) return;
+    setSubmitting(true);
+    try {
+      const res = await api.put(`/superadmin/admins/${resetTarget.id}/reset-password`);
+      const targetName = resetTarget.username;
+      setResetTarget(null);
+      setIssuedSecret({
+        username: targetName,
+        temporaryPassword: res.data.temporary_password,
+        mode: 'reset',
       });
-    } else {
-      setCurrentAdmin(null);
-      setFormData({ username: '', password: '', is_super_admin: false });
+      setCopied(false);
+      fetchAdmins();
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Failed to reset password');
+    } finally {
+      setSubmitting(false);
     }
+  };
+
+  const handleCopyTempPassword = async () => {
+    if (!issuedSecret?.temporaryPassword) return;
+    try {
+      await navigator.clipboard.writeText(issuedSecret.temporaryPassword);
+      setCopied(true);
+      toast.success('Temporary password copied');
+    } catch {
+      toast.error('Copy failed — please select and copy manually');
+    }
+  };
+
+  const openCreateModal = () => {
+    setFormData({ username: '', is_super_admin: false });
     setIsModalOpen(true);
   };
 
@@ -95,7 +115,7 @@ const AdminManagement = () => {
       <PageHeader
         eyebrow="09 // Access Control"
         title="Admin Management"
-        subtitle="Manage system administrators, permissions, and passwords"
+        subtitle="Manage system administrators, permissions, and one-time temporary password resets"
         icon={Users}
         actions={
           <Button
@@ -103,7 +123,7 @@ const AdminManagement = () => {
             size="md"
             icon={<Plus className="w-4 h-4" />}
             label="Add Admin"
-            onClick={() => openModal()}
+            onClick={openCreateModal}
           />
         }
       />
@@ -115,7 +135,7 @@ const AdminManagement = () => {
               <tr className="border-b border-zinc-200/70 dark:border-white/10 bg-zinc-50/60 dark:bg-white/[0.02] font-mono text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                 <th className="px-6 py-3.5 font-medium">Username</th>
                 <th className="px-6 py-3.5 font-medium">Role</th>
-                <th className="px-6 py-3.5 font-medium">Password</th>
+                <th className="px-6 py-3.5 font-medium">Password Policy</th>
                 <th className="px-6 py-3.5 font-medium">Status</th>
                 <th className="px-6 py-3.5 font-medium text-right">Actions</th>
               </tr>
@@ -135,8 +155,11 @@ const AdminManagement = () => {
                       label={admin.is_super_admin == 1 ? 'Super Admin' : 'Admin'}
                     />
                   </td>
-                  <td className="px-6 py-4 font-mono text-sm text-zinc-500 dark:text-zinc-400">
-                    {admin.plain_password || '********'}
+                  <td className="px-6 py-4">
+                    <Badge
+                      variant={admin.must_change_password == 1 ? 'yellow' : 'neutral'}
+                      label={admin.must_change_password == 1 ? 'Rotation Required' : 'Configured'}
+                    />
                   </td>
                   <td className="px-6 py-4">
                     <Badge
@@ -149,10 +172,10 @@ const AdminManagement = () => {
                       <IconButton
                         variant="secondary"
                         size="sm"
-                        label="Edit Password"
-                        tooltip="Edit Password"
+                        label="Reset Temp Password"
+                        tooltip="Reset Temp Password"
                         icon={<Key className="w-4 h-4" />}
-                        onClick={() => openModal(admin)}
+                        onClick={() => setResetTarget(admin)}
                       />
                       <IconButton
                         variant={admin.is_active == 1 ? 'destructive' : 'secondary'}
@@ -177,10 +200,11 @@ const AdminManagement = () => {
         </div>
       </div>
 
+      {/* Create Admin Modal (server generates one-time temp password) */}
       <AppModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
-        title={currentAdmin ? 'Change Password' : 'Add New Admin'}
+        title="Add New Admin"
         width={420}
         footer={
           <div className="flex justify-end gap-2.5 w-full">
@@ -189,35 +213,94 @@ const AdminManagement = () => {
               type="submit"
               form="admin-manage-form"
               variant="primary"
-              label={currentAdmin ? 'Update Password' : 'Add Admin'}
+              label={submitting ? 'Creating...' : 'Create Admin'}
+              isLoading={submitting}
             />
           </div>
         }
       >
-        <form id="admin-manage-form" onSubmit={handleSubmit} className="space-y-4">
+        <form id="admin-manage-form" onSubmit={handleCreateAdmin} className="space-y-4">
+          <Banner
+            status="info"
+            title="A random one-time temporary password will be generated and displayed once."
+            collapsible={false}
+          />
           <TextInput
             label="Username"
             value={formData.username}
             onChange={(val) => setFormData({ ...formData, username: val })}
-            isDisabled={!!currentAdmin}
+            placeholder="e.g. ops.manager"
             isRequired
             width="100%"
           />
-          <TextInput
-            label="Password"
-            value={formData.password}
-            onChange={(val) => setFormData({ ...formData, password: val })}
-            isRequired
-            width="100%"
+          <CheckboxInput
+            label="Is Super Admin"
+            value={formData.is_super_admin}
+            onChange={(checked) => setFormData({ ...formData, is_super_admin: checked })}
           />
-          {!currentAdmin && (
-            <CheckboxInput
-              label="Is Super Admin"
-              value={formData.is_super_admin}
-              onChange={(checked) => setFormData({ ...formData, is_super_admin: checked })}
-            />
-          )}
         </form>
+      </AppModal>
+
+      {/* Confirm Password Reset Modal */}
+      <AppModal
+        isOpen={!!resetTarget}
+        onClose={() => setResetTarget(null)}
+        title="Reset Temporary Password"
+        width={420}
+        footer={
+          <div className="flex justify-end gap-2.5 w-full">
+            <Button variant="secondary" label="Cancel" onClick={() => setResetTarget(null)} />
+            <Button
+              variant="destructive"
+              label={submitting ? 'Resetting...' : 'Generate Temp Password'}
+              isLoading={submitting}
+              onClick={handleConfirmResetPassword}
+            />
+          </div>
+        }
+      >
+        <p className="text-sm text-zinc-600 dark:text-zinc-300 leading-relaxed">
+          Resetting the password for <span className="font-semibold">{resetTarget?.username}</span>{' '}
+          immediately signs them out of all active sessions and issues a single-use temporary
+          password that must be changed on next login.
+        </p>
+      </AppModal>
+
+      {/* One-Time Temporary Password Display Modal */}
+      <AppModal
+        isOpen={!!issuedSecret}
+        onClose={() => setIssuedSecret(null)}
+        title="One-Time Temporary Password"
+        width={460}
+        footer={
+          <div className="flex justify-end gap-2.5 w-full">
+            <Button variant="primary" label="Done" onClick={() => setIssuedSecret(null)} />
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <Banner
+            status="warning"
+            title="Save this password now — it cannot be viewed again after closing this window."
+            collapsible={false}
+          />
+          <div className="text-sm text-zinc-600 dark:text-zinc-300">
+            Account: <span className="font-semibold text-zinc-900 dark:text-zinc-100">{issuedSecret?.username}</span>
+          </div>
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 dark:border-white/15 bg-zinc-50 dark:bg-zinc-900 px-4 py-3">
+            <code className="font-mono text-sm font-semibold tracking-wide text-zinc-950 dark:text-zinc-50 select-all break-all">
+              {issuedSecret?.temporaryPassword}
+            </code>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              icon={copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+              label={copied ? 'Copied' : 'Copy'}
+              onClick={handleCopyTempPassword}
+            />
+          </div>
+        </div>
       </AppModal>
     </div>
   );
