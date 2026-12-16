@@ -19,15 +19,6 @@ jobs:
   backend-test:
     name: PHP 8.2 Lint, PHPUnit, PHPStan Level 8, Gitleaks & Migrations
     runs-on: ubuntu-latest
-    services:
-      mariadb:
-        image: mariadb:10.4
-        env:
-          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
-          MYSQL_DATABASE: crons_ci
-        ports:
-          - 3306:3306
-        options: --health-cmd="mysqladmin ping -h 127.0.0.1" --health-interval=5s --health-timeout=3s --health-retries=10
 
     steps:
       - name: Checkout repository
@@ -64,14 +55,19 @@ jobs:
       - name: Run PHPStan Level 8 Static Analysis
         run: php backend/vendor/bin/phpstan analyse -c backend/phpstan.neon --no-progress --memory-limit=512M
 
-      - name: Verify MariaDB 10.4 Migrations Idempotency (Run Twice)
+      - name: Start Native MariaDB & Verify Migrations Idempotency (Run Twice)
         env:
           DB_HOST: 127.0.0.1
           DB_PORT: 3306
           DB_NAME: crons_ci
-          DB_USER: root
+          DB_USER: crons_ci
           DB_PASS: ''
         run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq mariadb-server
+          sudo systemctl start mariadb
+          sudo mariadb -e "CREATE DATABASE IF NOT EXISTS crons_ci CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+          sudo mariadb -e "CREATE USER IF NOT EXISTS 'crons_ci'@'127.0.0.1' IDENTIFIED BY ''; GRANT ALL PRIVILEGES ON crons_ci.* TO 'crons_ci'@'127.0.0.1'; FLUSH PRIVILEGES;"
           php backend/bin/migrate.php
           SECOND_RUN="$(php backend/bin/migrate.php)"
           echo "$SECOND_RUN"
