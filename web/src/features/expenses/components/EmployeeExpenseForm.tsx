@@ -8,13 +8,21 @@ import {
   ExpenseCategories,
   paiseFromRupeesString,
   toIstDate,
+  type CreateExpensePayload,
 } from '@crons/shared';
 import { Button } from '@astryxdesign/core/Button';
 import { Selector } from '@astryxdesign/core/Selector';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { AppCard } from '../../../components/ui/AstryxUI';
 
-const CATEGORY_VALUES = Object.values(ExpenseCategories);
+const CATEGORY_VALUES = [
+  ExpenseCategories.TRAVEL,
+  ExpenseCategories.FOOD,
+  ExpenseCategories.MATERIAL,
+  ExpenseCategories.FUEL,
+  ExpenseCategories.OTHER,
+] as const;
+
 const CATEGORY_OPTIONS = CATEGORY_VALUES.map((cat) => ({ value: cat, label: cat }));
 
 const ExpenseFormUiSchema = z
@@ -55,14 +63,24 @@ const ExpenseFormUiSchema = z
     }
   });
 
-export const EmployeeExpenseForm = ({ isSubmitting, onSubmitExpense }) => {
+type ExpenseFormValues = z.infer<typeof ExpenseFormUiSchema>;
+
+export interface EmployeeExpenseFormProps {
+  isSubmitting?: boolean;
+  onSubmitExpense: (payload: CreateExpensePayload) => Promise<unknown>;
+}
+
+export const EmployeeExpenseForm: React.FC<EmployeeExpenseFormProps> = ({
+  isSubmitting = false,
+  onSubmitExpense,
+}) => {
   const {
     control,
     register,
     handleSubmit,
     reset,
     formState: { errors },
-  } = useForm({
+  } = useForm<ExpenseFormValues>({
     resolver: zodResolver(ExpenseFormUiSchema),
     defaultValues: {
       amount: '',
@@ -75,9 +93,9 @@ export const EmployeeExpenseForm = ({ isSubmitting, onSubmitExpense }) => {
 
   const errorMessages = Object.values(errors)
     .map((e) => e?.message)
-    .filter(Boolean);
+    .filter((m): m is string => typeof m === 'string' && m.length > 0);
 
-  const submitForm = async (vals) => {
+  const submitForm = async (vals: ExpenseFormValues): Promise<void> => {
     const payload = CreateExpenseSchema.parse({
       category: vals.category,
       amount_paise: paiseFromRupeesString(vals.amount),
@@ -127,8 +145,7 @@ export const EmployeeExpenseForm = ({ isSubmitting, onSubmitExpense }) => {
               value={field.value}
               onChange={(val) => field.onChange(val)}
               placeholder="e.g. 500.00"
-              errorMessage={errors.amount?.message}
-              validationState={errors.amount ? 'invalid' : undefined}
+              status={errors.amount ? { type: 'error', message: errors.amount.message } : undefined}
               isRequired
             />
           )}
@@ -142,28 +159,30 @@ export const EmployeeExpenseForm = ({ isSubmitting, onSubmitExpense }) => {
               label="Category"
               width="100%"
               value={field.value}
-              onChange={(val) => field.onChange(String(val))}
+              onChange={(val) => field.onChange(String(val ?? ExpenseCategories.TRAVEL))}
               options={CATEGORY_OPTIONS}
             />
           )}
         />
 
-        <Controller
-          name="expense_date"
-          control={control}
-          render={({ field }) => (
-            <TextInput
-              type="date"
-              label="Expense Date (IST)"
-              width="100%"
-              value={field.value}
-              onChange={(val) => field.onChange(val)}
-              errorMessage={errors.expense_date?.message}
-              validationState={errors.expense_date ? 'invalid' : undefined}
-              isRequired
-            />
+        <div>
+          <label
+            htmlFor="expense-date"
+            className="block text-xs font-mono uppercase tracking-wider font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5"
+          >
+            Expense Date (IST) <span className="text-red-500">*</span>
+          </label>
+          <input
+            id="expense-date"
+            type="date"
+            aria-invalid={errors.expense_date ? 'true' : undefined}
+            {...register('expense_date')}
+            className="w-full h-9 px-3 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-white/15 rounded-lg text-sm text-zinc-950 dark:text-zinc-50 outline-none focus:border-[#3E0F8D] dark:focus:border-[#9564DD]"
+          />
+          {errors.expense_date && (
+            <p className="mt-1 text-xs text-red-600 dark:text-red-400">{errors.expense_date.message}</p>
           )}
-        />
+        </div>
 
         <Controller
           name="bill_number"
@@ -176,8 +195,7 @@ export const EmployeeExpenseForm = ({ isSubmitting, onSubmitExpense }) => {
               value={field.value || ''}
               onChange={(val) => field.onChange(val)}
               placeholder="e.g. INV-2026-041"
-              errorMessage={errors.bill_number?.message}
-              validationState={errors.bill_number ? 'invalid' : undefined}
+              status={errors.bill_number ? { type: 'error', message: errors.bill_number.message } : undefined}
             />
           )}
         />

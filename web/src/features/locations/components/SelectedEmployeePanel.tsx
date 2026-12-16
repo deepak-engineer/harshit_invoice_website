@@ -1,20 +1,31 @@
 import React from 'react';
 import { Route, Clock, Compass, X } from 'lucide-react';
+import type { EmployeeTrailResponse, LiveEmployeeLocationItem } from '@crons/shared';
 import { Button } from '@astryxdesign/core/Button';
 import { AppCard, StatusBadge } from '../../../components/ui/AstryxUI';
+import type { RouteWithDecodedPoints } from '../api/locationsApi';
 
-function formatDistance(meters) {
+function formatDistance(meters: number | undefined): string {
   const m = Number(meters || 0);
   if (m >= 1000) return `${(m / 1000).toFixed(2)} km`;
   return `${Math.round(m)} m`;
 }
 
-function formatEta(seconds) {
+function formatEta(seconds: number | undefined): string {
   const mins = Math.max(1, Math.round(Number(seconds || 0) / 60));
   return `${mins} min`;
 }
 
-export const SelectedEmployeePanel = ({
+export interface SelectedEmployeePanelProps {
+  employee: LiveEmployeeLocationItem | null;
+  trailData: EmployeeTrailResponse | null;
+  trailLoading: boolean;
+  routeData: RouteWithDecodedPoints | null;
+  routeLoading: boolean;
+  onClear: () => void;
+}
+
+export const SelectedEmployeePanel: React.FC<SelectedEmployeePanelProps> = ({
   employee,
   trailData,
   trailLoading,

@@ -1,12 +1,15 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Clock, Search, ArrowUpRight } from 'lucide-react';
+import type { DashboardLiveAttendanceRow } from '@crons/shared';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Button } from '@astryxdesign/core/Button';
 import { AppCard, StatusBadge, EmptyState } from '../../../components/ui/AstryxUI';
 
-function formatUtcToIstTime(utcStr) {
+type LiveTab = 'ALL' | 'WORKING' | 'DONE' | 'REVIEW';
+
+function formatUtcToIstTime(utcStr: string | null | undefined): string {
   if (!utcStr) return '--:--';
   const iso = utcStr.includes('T') ? utcStr : `${utcStr.replace(' ', 'T')}Z`;
   const d = new Date(iso);
@@ -19,7 +22,7 @@ function formatUtcToIstTime(utcStr) {
   });
 }
 
-function formatDuration(minutes, checkInUtc) {
+function formatDuration(minutes: number | undefined, checkInUtc: string | null | undefined): string {
   let mins = Number(minutes || 0);
   if (mins <= 0 && checkInUtc) {
     const start = new Date(`${checkInUtc.replace(' ', 'T')}Z`);
@@ -32,14 +35,24 @@ function formatDuration(minutes, checkInUtc) {
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
 
-export const LiveAttendancePanel = ({ rows = [] }) => {
-  const [tab, setTab] = useState('ALL');
+export interface LiveAttendancePanelProps {
+  rows?: ReadonlyArray<DashboardLiveAttendanceRow>;
+}
+
+export const LiveAttendancePanel: React.FC<LiveAttendancePanelProps> = ({ rows = [] }) => {
+  const [tab, setTab] = useState<LiveTab>('ALL');
   const [search, setSearch] = useState('');
 
   const counts = useMemo(() => {
     const working = rows.filter((r) => r.status === 'OPEN' || r.status === 'WORKING').length;
     const review = rows.filter((r) => r.status === 'PENDING_REVIEW').length;
-    const done = rows.filter((r) => r.status === 'PRESENT' || r.status === 'HALF_DAY' || r.status === 'ABSENT' || r.status === 'REJECTED').length;
+    const done = rows.filter(
+      (r) =>
+        r.status === 'PRESENT' ||
+        r.status === 'HALF_DAY' ||
+        r.status === 'ABSENT' ||
+        r.status === 'REJECTED',
+    ).length;
     return { all: rows.length, working, done, review };
   }, [rows]);
 
@@ -48,7 +61,10 @@ export const LiveAttendancePanel = ({ rows = [] }) => {
     return rows.filter((r) => {
       if (tab === 'WORKING' && r.status !== 'OPEN' && r.status !== 'WORKING') return false;
       if (tab === 'REVIEW' && r.status !== 'PENDING_REVIEW') return false;
-      if (tab === 'DONE' && (r.status === 'OPEN' || r.status === 'WORKING' || r.status === 'PENDING_REVIEW')) {
+      if (
+        tab === 'DONE' &&
+        (r.status === 'OPEN' || r.status === 'WORKING' || r.status === 'PENDING_REVIEW')
+      ) {
         return false;
       }
       if (!q) return true;
@@ -81,7 +97,16 @@ export const LiveAttendancePanel = ({ rows = [] }) => {
       </div>
 
       <div className="px-4 py-2.5 border-b border-zinc-200/70 dark:border-white/10 bg-zinc-50/70 dark:bg-white/[0.02] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <SegmentedControl value={tab} onChange={setTab} label="Filter today attendance" size="sm">
+        <SegmentedControl
+          value={tab}
+          onChange={(next) => {
+            if (next === 'ALL' || next === 'WORKING' || next === 'DONE' || next === 'REVIEW') {
+              setTab(next);
+            }
+          }}
+          label="Filter today attendance"
+          size="sm"
+        >
           <SegmentedControlItem value="ALL" label={`All (${counts.all})`} />
           <SegmentedControlItem value="WORKING" label={`Working (${counts.working})`} />
           <SegmentedControlItem value="DONE" label={`Done (${counts.done})`} />
@@ -109,7 +134,11 @@ export const LiveAttendancePanel = ({ rows = [] }) => {
           <div className="p-4">
             <EmptyState
               title="No matching attendance entries"
-              description={rows.length === 0 ? 'No employees have checked in yet today.' : 'Adjust filters or clear search.'}
+              description={
+                rows.length === 0
+                  ? 'No employees have checked in yet today.'
+                  : 'Adjust filters or clear search.'
+              }
             />
           </div>
         ) : (
@@ -128,7 +157,9 @@ export const LiveAttendancePanel = ({ rows = [] }) => {
                 <tr key={rec.id} className="hover:bg-zinc-50 dark:hover:bg-white/[0.03]">
                   <td className="py-2.5 px-4 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                     <div>{rec.employee_name}</div>
-                    <div className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">{rec.emp_id}</div>
+                    <div className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                      {rec.emp_id}
+                    </div>
                   </td>
                   <td className="py-2.5 px-3 text-xs text-zinc-700 dark:text-zinc-300 max-w-[160px] truncate">
                     {rec.site_name || 'N/A'}
@@ -148,7 +179,10 @@ export const LiveAttendancePanel = ({ rows = [] }) => {
                         <StatusBadge status={rec.status} label="Needs review" />
                       </Link>
                     ) : (
-                      <StatusBadge status={rec.status} label={rec.status === 'OPEN' ? 'Checked in' : rec.status} />
+                      <StatusBadge
+                        status={rec.status}
+                        label={rec.status === 'OPEN' ? 'Checked in' : rec.status}
+                      />
                     )}
                   </td>
                 </tr>

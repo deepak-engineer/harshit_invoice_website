@@ -1,9 +1,18 @@
 import React from 'react';
 import { CheckCircle2, AlertTriangle } from 'lucide-react';
+import type { AttendanceRecord } from '@crons/shared';
 import { Button } from '@astryxdesign/core/Button';
 import { AppCard, StatusBadge, EmptyState } from '../../../components/ui/AstryxUI';
 
-export const AttendanceReviewQueue = ({ items = [], onOpenReview }) => {
+export interface AttendanceReviewQueueProps {
+  items?: ReadonlyArray<AttendanceRecord>;
+  onOpenReview: (rec: AttendanceRecord) => void;
+}
+
+export const AttendanceReviewQueue: React.FC<AttendanceReviewQueueProps> = ({
+  items = [],
+  onOpenReview,
+}) => {
   if (items.length === 0) {
     return (
       <EmptyState

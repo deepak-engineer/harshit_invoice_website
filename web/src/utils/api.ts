@@ -1,5 +1,25 @@
 import axios, { type AxiosInstance } from 'axios';
 
+export function extractApiError(err: unknown, fallback = 'Request failed'): string {
+  if (axios.isAxiosError(err)) {
+    const data: unknown = err.response?.data;
+    if (isRecord(data)) {
+      if (isRecord(data.error) && typeof data.error.message === 'string' && data.error.message) {
+        return data.error.message;
+      }
+      if (typeof data.error === 'string' && data.error) {
+        return data.error;
+      }
+      if (typeof data.message === 'string' && data.message) {
+        return data.message;
+      }
+    }
+    if (err.message) return err.message;
+  }
+  if (err instanceof Error && err.message) return err.message;
+  return fallback;
+}
+
 const API_BASE_URL: string = import.meta.env.VITE_API_URL || '/invoice_backend/api';
 const API_V1_BASE_URL: string = import.meta.env.VITE_API_V1_URL || '/api/v1';
 

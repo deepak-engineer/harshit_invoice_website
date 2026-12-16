@@ -1,9 +1,32 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Receipt, MapPin, Compass, Calendar, ArrowUpRight } from 'lucide-react';
+import {
+  AlertTriangle,
+  Receipt,
+  MapPin,
+  Compass,
+  Calendar,
+  ArrowUpRight,
+  type LucideIcon,
+} from 'lucide-react';
+import type { DashboardNeedsAttention } from '@crons/shared';
 import { AppCard, StatusBadge } from '../../../components/ui/AstryxUI';
 
-const ATTENTION_ITEMS = [
+type AttentionMetricKey =
+  | 'pending_review_attendance'
+  | 'pending_expenses'
+  | 'unverified_sites'
+  | 'unassigned_sites';
+
+interface AttentionItemConfig {
+  key: AttentionMetricKey;
+  label: string;
+  to: string;
+  icon: LucideIcon;
+  status: string;
+}
+
+const ATTENTION_ITEMS: ReadonlyArray<AttentionItemConfig> = [
   {
     key: 'pending_review_attendance',
     label: 'Pending attendance reviews',
@@ -34,9 +57,14 @@ const ATTENTION_ITEMS = [
   },
 ];
 
-export const NeedsAttentionCard = ({ needsAttention }) => {
+export interface NeedsAttentionCardProps {
+  needsAttention?: DashboardNeedsAttention | null;
+}
+
+export const NeedsAttentionCard: React.FC<NeedsAttentionCardProps> = ({ needsAttention }) => {
   const missingHolidays = Boolean(needsAttention?.missing_holidays);
   const targetYear = needsAttention?.missing_holidays_year;
+  const totalCount = needsAttention?.total_count ?? 0;
 
   return (
     <AppCard padding={4}>
@@ -45,14 +73,14 @@ export const NeedsAttentionCard = ({ needsAttention }) => {
           Needs attention
         </h2>
         <StatusBadge
-          status={(needsAttention?.total_count || 0) > 0 ? 'PENDING_REVIEW' : 'APPROVED'}
-          label={`${needsAttention?.total_count || 0} items`}
+          status={totalCount > 0 ? 'PENDING_REVIEW' : 'APPROVED'}
+          label={`${totalCount} items`}
         />
       </div>
 
       <ul className="space-y-2" aria-label="Operational items needing attention">
         {ATTENTION_ITEMS.map((item) => {
-          const count = Number(needsAttention?.[item.key] || 0);
+          const count = Number(needsAttention?.[item.key] ?? 0);
           return (
             <li key={item.key}>
               <Link
@@ -80,7 +108,7 @@ export const NeedsAttentionCard = ({ needsAttention }) => {
             <span className="flex items-center gap-2 text-zinc-800 dark:text-zinc-200 min-w-0">
               <Calendar className="w-4 h-4 shrink-0 text-zinc-500 dark:text-zinc-400" aria-hidden="true" />
               <span className="truncate">
-                {missingHolidays ? `Missing ${targetYear} holidays` : 'Holiday calendar'}
+                {missingHolidays ? `Missing ${targetYear ?? ''} holidays` : 'Holiday calendar'}
               </span>
             </span>
             <StatusBadge

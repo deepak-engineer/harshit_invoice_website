@@ -3,25 +3,47 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Button } from '@astryxdesign/core/Button';
-import { AttendanceStatusOverrideSchema, toIstDate } from '@crons/shared';
+import {
+  AttendanceStatusOverrideSchema,
+  toIstDate,
+  type AttendanceStatusOverridePayload,
+} from '@crons/shared';
 import toast from 'react-hot-toast';
 import { AppModal } from '../../../components/ui/AstryxUI';
 import { overrideAttendanceStatus } from '../api/attendanceApi';
+import { extractApiError } from '../../../utils/api';
+import type { DropdownEmployeeOption } from '../hooks/useAttendancePage';
 
 const OverrideFormSchema = z.object({
-  employee_id: z.coerce.number().int().min(1, 'Select an employee'),
+  employee_id: z.string().min(1, 'Select an employee'),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter YYYY-MM-DD date'),
   status: z.enum(['PRESENT', 'HALF_DAY', 'ABSENT', 'PENDING_REVIEW', 'REJECTED']),
   reason: z.string().trim().min(3, 'Mandatory reason (min 3 characters)').max(500),
 });
 
-export const AttendanceOverrideModal = ({ isOpen, initial, employees = [], onClose, onSaved }) => {
+type OverrideFormValues = z.infer<typeof OverrideFormSchema>;
+
+export interface AttendanceOverrideModalProps {
+  isOpen: boolean;
+  initial: Partial<AttendanceStatusOverridePayload> | null;
+  employees?: ReadonlyArray<DropdownEmployeeOption>;
+  onClose: () => void;
+  onSaved: () => void;
+}
+
+export const AttendanceOverrideModal: React.FC<AttendanceOverrideModalProps> = ({
+  isOpen,
+  initial,
+  employees = [],
+  onClose,
+  onSaved,
+}) => {
   const {
     register,
     handleSubmit,
     reset,
     formState: { errors, isSubmitting },
-  } = useForm({
+  } = useForm<OverrideFormValues>({
     resolver: zodResolver(OverrideFormSchema),
     defaultValues: {
       employee_id: '',
@@ -42,7 +64,7 @@ export const AttendanceOverrideModal = ({ isOpen, initial, employees = [], onClo
     }
   }, [isOpen, initial, reset]);
 
-  const onSubmit = async (vals) => {
+  const onSubmit = async (vals: OverrideFormValues): Promise<void> => {
     const parsed = AttendanceStatusOverrideSchema.safeParse({
       employee_id: Number(vals.employee_id),
       date: vals.date,
@@ -50,7 +72,7 @@ export const AttendanceOverrideModal = ({ isOpen, initial, employees = [], onClo
       reason: vals.reason,
     });
     if (!parsed.success) {
-      toast.error(parsed.error.errors[0]?.message || 'Invalid attendance override');
+      toast.error(parsed.error.issues[0]?.message || 'Invalid attendance override');
       return;
     }
     try {
@@ -58,8 +80,8 @@ export const AttendanceOverrideModal = ({ isOpen, initial, employees = [], onClo
       toast.success('Attendance status updated.');
       onSaved();
       onClose();
-    } catch (err) {
-      toast.error(err?.response?.data?.error?.message || 'Override failed');
+    } catch (err: unknown) {
+      toast.error(extractApiError(err, 'Override failed'));
     }
   };
 

@@ -1,18 +1,25 @@
 import React, { useState } from 'react';
 import { CheckCircle, XCircle, MapPin, Hash, Calendar } from 'lucide-react';
-import { formatINR } from '@crons/shared';
+import { formatINR, type Expense, type ExpenseStatus } from '@crons/shared';
 import { Button } from '@astryxdesign/core/Button';
 import { AppModal, StatusBadge, ConfirmDialog } from '../../../components/ui/AstryxUI';
 
-export const AdminExpenseDetailModal = ({
+export interface AdminExpenseDetailModalProps {
+  expense: Expense | null;
+  onClose: () => void;
+  onStatusChange: (arg: { id: number; status: ExpenseStatus }) => Promise<unknown>;
+  isUpdating?: boolean;
+}
+
+export const AdminExpenseDetailModal: React.FC<AdminExpenseDetailModalProps> = ({
   expense,
   onClose,
   onStatusChange,
-  isUpdating,
+  isUpdating = false,
 }) => {
-  const [confirmAction, setConfirmAction] = useState(null);
+  const [confirmAction, setConfirmAction] = useState<'APPROVED' | 'REJECTED' | null>(null);
 
-  const handleConfirm = async () => {
+  const handleConfirm = async (): Promise<void> => {
     if (!expense || !confirmAction) return;
     await onStatusChange({ id: expense.id, status: confirmAction });
     setConfirmAction(null);

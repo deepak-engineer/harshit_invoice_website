@@ -1,17 +1,32 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { getCurrentIstMonth, toIstDate } from '@crons/shared';
+import {
+  getCurrentIstMonth,
+  toIstDate,
+  type AttendanceRecord,
+  type AttendanceStatusOverridePayload,
+} from '@crons/shared';
 import toast from 'react-hot-toast';
-import api from '../../../utils/api';
+import api, { extractApiError } from '../../../utils/api';
 import {
   fetchAttendanceList,
   fetchAttendanceReviewQueue,
   deleteAttendanceRecord,
 } from '../api/attendanceApi';
 
-function shiftMonth(ym, delta) {
-  const [y, m] = ym.split('-').map(Number);
+export type AttendanceTab = 'log' | 'review' | 'calendar';
+
+export interface DropdownEmployeeOption {
+  id: number;
+  name: string;
+  emp_id: string;
+}
+
+function shiftMonth(ym: string, delta: number): string {
+  const [rawY, rawM] = ym.split('-').map(Number);
+  const y = rawY && !Number.isNaN(rawY) ? rawY : new Date().getUTCFullYear();
+  const m = rawM && !Number.isNaN(rawM) ? rawM : 1;
   const dt = new Date(Date.UTC(y, m - 1 + delta, 1));
   return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
 }
@@ -19,17 +34,20 @@ function shiftMonth(ym, delta) {
 export function useAttendancePage() {
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialTab = searchParams.get('tab') === 'review' ? 'review' : 'log';
+  const initialTab: AttendanceTab = searchParams.get('tab') === 'review' ? 'review' : 'log';
 
-  const [tab, setTab] = useState(initialTab);
-  const [yearMonth, setYearMonth] = useState(() => getCurrentIstMonth());
+  const [tab, setTab] = useState<AttendanceTab>(initialTab);
+  const [yearMonth, setYearMonth] = useState<string>(() => getCurrentIstMonth());
   const [filterDate, setFilterDate] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [search, setSearch] = useState('');
 
-  const [reviewRecord, setReviewRecord] = useState(null);
-  const [overrideModal, setOverrideModal] = useState({ isOpen: false, initial: null });
-  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [reviewRecord, setReviewRecord] = useState<AttendanceRecord | null>(null);
+  const [overrideModal, setOverrideModal] = useState<{
+    isOpen: boolean;
+    initial: Partial<AttendanceStatusOverridePayload> | null;
+  }>({ isOpen: false, initial: null });
+  const [deleteTarget, setDeleteTarget] = useState<AttendanceRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
@@ -39,33 +57,41 @@ export function useAttendancePage() {
     }
   }, [searchParams]);
 
-  const selectTab = (nextTab) => {
+  const selectTab = (nextTab: AttendanceTab): void => {
     setTab(nextTab);
     setSearchParams({ tab: nextTab }, { replace: true });
   };
 
-  const queueQuery = useQuery({
+  const queueQuery = useQuery<AttendanceRecord[]>({
     queryKey: ['attendanceReviewQueue', yearMonth],
     queryFn: () => fetchAttendanceReviewQueue(yearMonth),
   });
 
-  const listQuery = useQuery({
+  const listQuery = useQuery<AttendanceRecord[]>({
     queryKey: ['attendanceList', yearMonth, filterDate, statusFilter],
     queryFn: () => fetchAttendanceList({ month: yearMonth, date: filterDate, status: statusFilter }),
   });
 
-  const employeesQuery = useQuery({
+  const employeesQuery = useQuery<DropdownEmployeeOption[]>({
     queryKey: ['adminEmployeesDropdown'],
     queryFn: async () => {
-      const res = await api.get('/admin/employees');
-      return Array.isArray(res.data) ? res.data : [];
+      const res = await api.get<unknown>('/admin/employees');
+      if (!Array.isArray(res.data)) return [];
+      return res.data.filter(
+        (item): item is DropdownEmployeeOption =>
+          typeof item === 'object' &&
+          item !== null &&
+          typeof item.id === 'number' &&
+          typeof item.name === 'string' &&
+          typeof item.emp_id === 'string',
+      );
     },
     staleTime: 60_000,
   });
 
   const filteredRecords = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = listQuery.data || [];
+    const list = listQuery.data ?? [];
     if (!q) return list;
     return list.filter(
       (r) =>
@@ -75,13 +101,13 @@ export function useAttendancePage() {
     );
   }, [listQuery.data, search]);
 
-  const refreshAll = () => {
-    queryClient.invalidateQueries({ queryKey: ['attendanceReviewQueue'] });
-    queryClient.invalidateQueries({ queryKey: ['attendanceList'] });
-    queryClient.invalidateQueries({ queryKey: ['adminDashboardOverview'] });
+  const refreshAll = (): void => {
+    void queryClient.invalidateQueries({ queryKey: ['attendanceReviewQueue'] });
+    void queryClient.invalidateQueries({ queryKey: ['attendanceList'] });
+    void queryClient.invalidateQueries({ queryKey: ['adminDashboardOverview'] });
   };
 
-  const confirmDelete = async () => {
+  const confirmDelete = async (): Promise<void> => {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
@@ -89,8 +115,8 @@ export function useAttendancePage() {
       toast.success('Attendance record deleted.');
       setDeleteTarget(null);
       refreshAll();
-    } catch (err) {
-      toast.error(err?.response?.data?.error?.message || 'Delete failed (month may be locked).');
+    } catch (err: unknown) {
+      toast.error(extractApiError(err, 'Delete failed (month may be locked).'));
     } finally {
       setDeleting(false);
     }
@@ -109,9 +135,9 @@ export function useAttendancePage() {
     search,
     setSearch,
     todayIst: toIstDate(new Date()),
-    queue: queueQuery.data || [],
+    queue: queueQuery.data ?? [],
     records: filteredRecords,
-    employees: employeesQuery.data || [],
+    employees: employeesQuery.data ?? [],
     isLoading: queueQuery.isLoading || listQuery.isLoading,
     isError: queueQuery.isError || listQuery.isError,
     error: queueQuery.error || listQuery.error,

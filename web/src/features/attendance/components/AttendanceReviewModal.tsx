@@ -3,38 +3,55 @@ import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button } from '@astryxdesign/core/Button';
 import { Switch } from '@astryxdesign/core/Switch';
-import { AttendanceReviewSchema } from '@crons/shared';
+import {
+  AttendanceReviewSchema,
+  type AttendanceRecord,
+  type AttendanceReviewPayload,
+} from '@crons/shared';
 import toast from 'react-hot-toast';
 import { AppModal } from '../../../components/ui/AstryxUI';
 import { reviewAttendanceRecord } from '../api/attendanceApi';
+import { extractApiError } from '../../../utils/api';
 
-export const AttendanceReviewModal = ({ record, onClose, onSaved }) => {
+export interface AttendanceReviewModalProps {
+  record: AttendanceRecord | null;
+  onClose: () => void;
+  onSaved: () => void;
+}
+
+export const AttendanceReviewModal: React.FC<AttendanceReviewModalProps> = ({
+  record,
+  onClose,
+  onSaved,
+}) => {
   const {
     register,
     control,
     handleSubmit,
     reset,
     formState: { errors, isSubmitting },
-  } = useForm({
+  } = useForm<AttendanceReviewPayload>({
     resolver: zodResolver(AttendanceReviewSchema),
     defaultValues: { status: 'PRESENT', reason: '', approve_device: false },
   });
 
   useEffect(() => {
     if (record) {
-      const hasDeviceMismatch = Array.isArray(record.review_flags) && record.review_flags.includes('DEVICE_MISMATCH');
+      const hasDeviceMismatch =
+        Array.isArray(record.review_flags) && record.review_flags.includes('DEVICE_MISMATCH');
       reset({ status: 'PRESENT', reason: '', approve_device: hasDeviceMismatch });
     }
   }, [record, reset]);
 
-  const onSubmit = async (vals) => {
+  const onSubmit = async (vals: AttendanceReviewPayload): Promise<void> => {
+    if (!record) return;
     try {
       await reviewAttendanceRecord(record.id, vals);
       toast.success('Review decision saved and audit-logged.');
       onSaved();
       onClose();
-    } catch (err) {
-      toast.error(err?.response?.data?.error?.message || 'Review update failed');
+    } catch (err: unknown) {
+      toast.error(extractApiError(err, 'Review update failed'));
     }
   };
 
@@ -73,7 +90,13 @@ export const AttendanceReviewModal = ({ record, onClose, onSaved }) => {
               <label htmlFor="sw-approve-device" className="text-sm font-medium">
                 Approve pending device binding switch
               </label>
-              <Switch id="sw-approve-device" label="Approve pending device" isLabelHidden value={field.value} onChange={field.onChange} />
+              <Switch
+                id="sw-approve-device"
+                label="Approve pending device"
+                isLabelHidden
+                value={Boolean(field.value)}
+                onChange={field.onChange}
+              />
             </div>
           )}
         />

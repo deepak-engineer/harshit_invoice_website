@@ -1,11 +1,22 @@
 import React from 'react';
 import { MapPin, Navigation } from 'lucide-react';
+import type { LiveEmployeeLocationItem } from '@crons/shared';
 import { StatusBadge, EmptyState } from '../../../components/ui/AstryxUI';
+
+export interface EmployeeLocationsListProps {
+  employees?: ReadonlyArray<LiveEmployeeLocationItem>;
+  selectedId?: number | null;
+  onSelect: (id: number | null) => void;
+}
 
 /**
  * Keyboard-navigable synchronized list serving as the accessible alternative to the live map.
  */
-export const EmployeeLocationsList = ({ employees = [], selectedId, onSelect }) => {
+export const EmployeeLocationsList: React.FC<EmployeeLocationsListProps> = ({
+  employees = [],
+  selectedId = null,
+  onSelect,
+}) => {
   if (employees.length === 0) {
     return (
       <EmptyState

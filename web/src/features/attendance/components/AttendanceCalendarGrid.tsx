@@ -1,13 +1,26 @@
 import React, { useMemo } from 'react';
+import type { AttendanceRecord } from '@crons/shared';
 import { AppCard, StatusBadge } from '../../../components/ui/AstryxUI';
 
-export const AttendanceCalendarGrid = ({ yearMonth, records = [], onSelectRecord }) => {
-  const [year, month] = yearMonth.split('-').map(Number);
+export interface AttendanceCalendarGridProps {
+  yearMonth: string;
+  records?: ReadonlyArray<AttendanceRecord>;
+  onSelectRecord: (rec: AttendanceRecord) => void;
+}
+
+export const AttendanceCalendarGrid: React.FC<AttendanceCalendarGridProps> = ({
+  yearMonth,
+  records = [],
+  onSelectRecord,
+}) => {
+  const [rawY, rawM] = yearMonth.split('-').map(Number);
+  const year = rawY && !Number.isNaN(rawY) ? rawY : new Date().getUTCFullYear();
+  const month = rawM && !Number.isNaN(rawM) ? rawM : 1;
   const firstDay = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
   const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
 
   const byDate = useMemo(() => {
-    const map = {};
+    const map: Record<string, AttendanceRecord[]> = {};
     records.forEach((rec) => {
       const dt = rec.attendance_date;
       if (!map[dt]) map[dt] = [];
@@ -34,7 +47,7 @@ export const AttendanceCalendarGrid = ({ yearMonth, records = [], onSelectRecord
         {Array.from({ length: daysInMonth }).map((_, idx) => {
           const day = idx + 1;
           const dateStr = `${yearMonth}-${String(day).padStart(2, '0')}`;
-          const list = byDate[dateStr] || [];
+          const list = byDate[dateStr] ?? [];
           const isSunday = (firstDay + idx) % 7 === 0;
 
           return (
