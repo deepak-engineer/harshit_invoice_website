@@ -107,7 +107,7 @@ jobs:
           rm -rf deploy_backend/invoice_backend/.env deploy_backend/invoice_backend/error.log deploy_backend/invoice_backend/vendor
 
           LOCK_HASH="$(sha256sum backend/composer.lock | awk '{print $1}')"
-          REMOTE_HASH="$(curl -ksS --max-time 8 https://invoice.crons.online/invoice_backend/vendor_version.txt 2>/dev/null || echo "")"
+          REMOTE_HASH="$(curl -fsS --max-time 8 https://invoice.crons.online/invoice_backend/vendor_version.txt 2>/dev/null || curl -fsS --max-time 8 https://crons.online/invoice_backend/vendor_version.txt 2>/dev/null || echo "")"
           if [[ "$REMOTE_HASH" == "$LOCK_HASH" ]]; then
             echo "NEED_VENDOR=false" >> "$GITHUB_ENV"
           else
@@ -140,9 +140,11 @@ jobs:
         if: env.NEED_VENDOR == 'true'
         run: |
           SERVER="${{ steps.sync_backend.outputs.clean_ftp_server }}"
+          ORIGIN_IP="$(getent ahostsv4 "$SERVER" | awk '{print $1; exit}' || echo "$SERVER")"
           URL_PATH="/invoice_backend/extract_vendor.php?token=${{ env.DEPLOY_TOKEN }}"
-          curl -ksS --fail --max-time 60 "https://invoice.crons.online${URL_PATH}" 2>/dev/null \
-            || curl -sS --fail --max-time 60 -H "Host: invoice.crons.online" "http://${SERVER}${URL_PATH}"
+          curl -fsS --max-time 60 "https://invoice.crons.online${URL_PATH}" 2>/dev/null \
+            || curl -fsS --max-time 60 "https://crons.online${URL_PATH}" 2>/dev/null \
+            || curl -ksS --fail --max-time 60 --resolve "invoice.crons.online:443:${ORIGIN_IP}" "https://invoice.crons.online${URL_PATH}"
 
       - name: Run CLI Migrations Over SSH (when SSH secrets configured)
         env:
@@ -158,7 +160,7 @@ jobs:
           PORT="${SSH_PORT:-65002}"
           install -m 600 <(printf '%s\n' "$SSH_KEY") /tmp/deploy_key
           ssh -i /tmp/deploy_key -p "$PORT" -o StrictHostKeyChecking=accept-new "${SSH_USER}@${SSH_HOST}" \
-            "php domains/invoice.crons.online/backend/bin/migrate.php"
+            'for p in domains/invoice.crons.online/backend/bin/migrate.php domains/crons.online/backend/bin/migrate.php backend/bin/migrate.php domains/crons.online/public_html/invoice_backend/bin/migrate.php public_html/invoice_backend/bin/migrate.php; do if [ -f "$p" ]; then php "$p"; exit $?; fi; done; echo "ERROR: migrate.php not found on SSH home"; exit 1'
           rm -f /tmp/deploy_key
 
   deploy-web:

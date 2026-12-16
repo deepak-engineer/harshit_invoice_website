@@ -18,7 +18,7 @@ Options -Indexes
 
 <IfModule mod_rewrite.c>
     RewriteEngine On
-    RewriteRule ^vendor(/|$) - [F,L]
+    RewriteRule ^(src|migrations|bin|tests|vendor)(/|$) - [F,L,NC]
     RewriteRule ^uploads/.*\.(php|phtml|phar|sh|cgi)$ - [F,L,NC]
     RewriteRule ^(setup|import_sites)\.php$ - [F,L,NC]
 </IfModule>

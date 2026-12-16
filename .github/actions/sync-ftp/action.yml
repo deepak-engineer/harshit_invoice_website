@@ -82,33 +82,38 @@ runs:
           fi
         fi
 
+        CHROOT_PUBLIC="false"
         DOMAIN_BASE=""
-        if echo "$ROOT_LIST" | grep -qx "domains"; then
+        if echo "$ROOT_LIST" | grep -qx "public_html"; then
+          DOMAIN_BASE="."
+        elif echo "$ROOT_LIST" | grep -qx "domains"; then
           DOM_LIST="$(curl -sS --max-time 15 $( [[ "$USE_SSL" == "yes" ]] && echo "--ftp-ssl -k" ) --list-only --user "${FTP_USERNAME}:${FTP_PASSWORD}" "ftp://${SERVER}/domains/" 2>/dev/null || true)"
           if echo "$DOM_LIST" | grep -qx "invoice.crons.online"; then
             DOMAIN_BASE="domains/invoice.crons.online"
+          elif echo "$DOM_LIST" | grep -qx "crons.online"; then
+            DOMAIN_BASE="domains/crons.online"
           fi
         fi
 
-        if [[ -z "$DOMAIN_BASE" ]] && echo "$ROOT_LIST" | grep -qx "public_html"; then
-          DOMAIN_BASE="."
-        fi
-
-        if [[ -z "$DOMAIN_BASE" ]]; then
-          echo "::error::FTP root does not contain 'domains/invoice.crons.online' or 'public_html'. Root entries: $(echo "$ROOT_LIST" | tr '\n' ' '). Configure an FTP account anchored above public_html so backend/ stays outside public_html."
-          exit 1
-        fi
-
-        if [[ "$DOMAIN_BASE" == "." ]]; then
-          REMOTE_BACKEND="backend"
-          REMOTE_WEB="public_html"
-          REMOTE_API="public_html/invoice_backend"
+        if [[ -n "$DOMAIN_BASE" ]]; then
+          if [[ "$DOMAIN_BASE" == "." ]]; then
+            REMOTE_BACKEND="backend"
+            REMOTE_WEB="public_html"
+            REMOTE_API="public_html/invoice_backend"
+          else
+            REMOTE_BACKEND="${DOMAIN_BASE}/backend"
+            REMOTE_WEB="${DOMAIN_BASE}/public_html"
+            REMOTE_API="${DOMAIN_BASE}/public_html/invoice_backend"
+          fi
+          echo "Detected Hostinger layout (outside-webroot backend): backend=${REMOTE_BACKEND}, api=${REMOTE_API}, web=${REMOTE_WEB}"
         else
-          REMOTE_BACKEND="${DOMAIN_BASE}/backend"
-          REMOTE_WEB="${DOMAIN_BASE}/public_html"
-          REMOTE_API="${DOMAIN_BASE}/public_html/invoice_backend"
+          CHROOT_PUBLIC="true"
+          REMOTE_BACKEND=""
+          REMOTE_WEB="."
+          REMOTE_API="invoice_backend"
+          echo "::warning::FTP user is chrooted inside public_html (root entries: $(echo "$ROOT_LIST" | tr '\n' ' ')). Deploying backend/src, migrations, bin protected by .htaccess inside invoice_backend/; keep .env outside public_html via hPanel."
+          echo "Detected Hostinger chrooted public_html layout: api=${REMOTE_API}, web=${REMOTE_WEB}"
         fi
-        echo "Detected Hostinger layout: backend=${REMOTE_BACKEND}, api=${REMOTE_API}, web=${REMOTE_WEB}"
 
         if ! command -v lftp >/dev/null 2>&1; then
           sudo apt-get update -qq && sudo apt-get install -y -qq lftp
@@ -136,7 +141,7 @@ runs:
           printf 'open -p 21 "%s"\n' "$SERVER"
           printf 'user "%s" "%s"\n' "$ESC_USER" "$ESC_PASS"
 
-          if [[ -n "$BACKEND_LOCAL" ]]; then
+          if [[ -n "$BACKEND_LOCAL" && "$CHROOT_PUBLIC" == "false" ]]; then
             printf 'set cmd:fail-exit no\n'
             printf 'mkdir -p "%s"\n' "$REMOTE_BACKEND"
             printf 'set cmd:fail-exit yes\n'
@@ -147,13 +152,25 @@ runs:
             printf 'set cmd:fail-exit no\n'
             printf 'mkdir -p "%s"\n' "$REMOTE_API"
             printf 'set cmd:fail-exit yes\n'
-            printf 'mirror -R --parallel=4 --no-perms --exclude-glob ".env*" --exclude-glob "uploads/**" --exclude-glob "vendor/**" --exclude-glob "src/**" --exclude-glob "tests/**" --exclude-glob "web/**" --exclude-glob "app/**" --exclude-glob "packages/**" --exclude-glob "docs/**" --exclude-glob "scripts/**" "%s" "%s"\n' "$API_LOCAL" "$REMOTE_API"
+            printf 'mirror -R --parallel=4 --no-perms --exclude-glob ".env*" --exclude-glob "uploads/**" --exclude-glob "vendor/**" --exclude-glob "src/**" --exclude-glob "migrations/**" --exclude-glob "bin/**" --exclude-glob "tests/**" --exclude-glob "web/**" --exclude-glob "app/**" --exclude-glob "packages/**" --exclude-glob "docs/**" --exclude-glob "scripts/**" "%s" "%s"\n' "$API_LOCAL" "$REMOTE_API"
+          fi
+
+          if [[ -n "$BACKEND_LOCAL" && "$CHROOT_PUBLIC" == "true" ]]; then
+            for sub in src migrations bin; do
+              printf 'set cmd:fail-exit no\n'
+              printf 'mkdir -p "%s/%s"\n' "$REMOTE_API" "$sub"
+              printf 'set cmd:fail-exit yes\n'
+              printf 'mirror -R --parallel=4 --no-perms "%s/%s" "%s/%s"\n' "$BACKEND_LOCAL" "$sub" "$REMOTE_API" "$sub"
+              printf 'put "%s/.htaccess" -o "%s/%s/.htaccess"\n' "$BACKEND_LOCAL" "$REMOTE_API" "$sub"
+            done
           fi
 
           if [[ -n "$WEB_LOCAL" ]]; then
-            printf 'set cmd:fail-exit no\n'
-            printf 'mkdir -p "%s"\n' "$REMOTE_WEB"
-            printf 'set cmd:fail-exit yes\n'
+            if [[ "$REMOTE_WEB" != "." ]]; then
+              printf 'set cmd:fail-exit no\n'
+              printf 'mkdir -p "%s"\n' "$REMOTE_WEB"
+              printf 'set cmd:fail-exit yes\n'
+            fi
             printf 'mirror -R --parallel=5 --no-perms --exclude-glob "invoice_backend/**" --exclude-glob "backend/**" --exclude-glob "web/**" --exclude-glob "app/**" --exclude-glob "packages/**" --exclude-glob "docs/**" --exclude-glob "scripts/**" --exclude-glob ".git/**" --exclude-glob ".github/**" "%s" "%s"\n' "$WEB_LOCAL" "$REMOTE_WEB"
           fi
 

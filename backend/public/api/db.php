@@ -2,6 +2,17 @@
 
 declare(strict_types=1);
 
+foreach ([
+    __DIR__ . '/../../vendor/autoload.php',
+    __DIR__ . '/../vendor/autoload.php',
+    __DIR__ . '/../../../backend/vendor/autoload.php',
+] as $cronsVendorAutoload) {
+    if (is_file($cronsVendorAutoload)) {
+        require_once $cronsVendorAutoload;
+        break;
+    }
+}
+
 // Resolve App\* domain root (repo: ../../src/, Hostinger: ../../../backend/src/)
 $cronsSrcRoot = is_dir(__DIR__ . '/../../src')
     ? __DIR__ . '/../../src'
