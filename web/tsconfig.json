@@ -7,7 +7,7 @@
     "jsx": "react-jsx",
     "strict": true,
     "noUncheckedIndexedAccess": true,
-    "allowJs": true,
+    "allowJs": false,
     "noEmit": true,
     "skipLibCheck": true,
     "isolatedModules": true,

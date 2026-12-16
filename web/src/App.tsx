@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, Outlet, Link } from 'react-router-dom';
+import { z } from 'zod';
 import { Toaster } from 'react-hot-toast';
 import { LinkProvider } from '@astryxdesign/core/Link';
 import { Spinner } from '@astryxdesign/core/Spinner';
@@ -10,7 +11,6 @@ import Dashboard from './pages/Dashboard';
 import InvoiceForm from './pages/InvoiceForm';
 import VendorSettings from './pages/VendorSettings';
 
-// Admin Pages
 import AdminDashboard from './pages/admin/AdminDashboard';
 import EmployeeManagement from './pages/admin/EmployeeManagement';
 import TeamManagement from './pages/admin/TeamManagement';
@@ -23,7 +23,6 @@ import AdminExpenses from './pages/admin/AdminExpenses';
 import SecurityFormsList from './pages/admin/SecurityFormsList';
 import SecurityFormEdit from './pages/admin/SecurityFormEdit';
 
-// Employee Pages
 import EmployeeDashboard from './pages/employee/EmployeeDashboard';
 import AttendanceFlow from './pages/employee/AttendanceFlow';
 import EmployeeExpenses from './pages/employee/EmployeeExpenses';
@@ -31,8 +30,26 @@ import EmployeeSites from './pages/employee/EmployeeSites';
 
 import { v1Api } from './utils/api';
 
-const RoleProtectedRoute = ({ allowedRole }) => {
-  const [authStatus, setAuthStatus] = useState({
+const SessionResponseSchema = z.object({
+  authenticated: z.boolean().default(false),
+  role: z.string().nullable().optional().transform((v) => v ?? null),
+  is_super_admin: z.boolean().optional().default(false),
+  must_change_password: z.boolean().optional().default(false),
+});
+
+interface AuthStatusState {
+  loading: boolean;
+  authenticated: boolean;
+  role: string | null;
+  mustChangePassword: boolean;
+}
+
+interface RoleProtectedRouteProps {
+  allowedRole?: 'admin' | 'employee';
+}
+
+const RoleProtectedRoute: React.FC<RoleProtectedRouteProps> = ({ allowedRole }) => {
+  const [authStatus, setAuthStatus] = useState<AuthStatusState>({
     loading: true,
     authenticated: false,
     role: null,
@@ -40,17 +57,21 @@ const RoleProtectedRoute = ({ allowedRole }) => {
   });
 
   useEffect(() => {
-    const checkAuth = async () => {
+    const checkAuth = async (): Promise<void> => {
       try {
-        const res = await v1Api.get('/auth/session');
-        if (res.data.is_super_admin) localStorage.setItem('is_super_admin', 'true');
+        const res = await v1Api.get<unknown>('/auth/session');
+        const parsed = SessionResponseSchema.safeParse(res.data);
+        if (!parsed.success) {
+          throw new Error('Invalid session payload');
+        }
+        if (parsed.data.is_super_admin) localStorage.setItem('is_super_admin', 'true');
         else localStorage.setItem('is_super_admin', 'false');
 
         setAuthStatus({
           loading: false,
-          authenticated: res.data.authenticated,
-          role: res.data.role,
-          mustChangePassword: Boolean(res.data.must_change_password),
+          authenticated: parsed.data.authenticated,
+          role: parsed.data.role,
+          mustChangePassword: parsed.data.must_change_password,
         });
       } catch {
         setAuthStatus({
@@ -84,13 +105,14 @@ const RoleProtectedRoute = ({ allowedRole }) => {
   }
 
   if (allowedRole && authStatus.role !== allowedRole) {
-    return <Navigate to={`/${authStatus.role}/dashboard`} replace />;
+    const fallbackRole = authStatus.role === 'admin' ? 'admin' : 'employee';
+    return <Navigate to={`/${fallbackRole}/dashboard`} replace />;
   }
 
   return <Outlet />;
 };
 
-function App() {
+const App: React.FC = () => {
   const { isDarkMode } = useAppTheme();
 
   return (
@@ -119,7 +141,6 @@ function App() {
         <Routes>
           <Route path="/login" element={<Login />} />
 
-          {/* Admin Routes */}
           <Route element={<RoleProtectedRoute allowedRole="admin" />}>
             <Route path="/admin" element={<Layout />}>
               <Route path="dashboard" element={<AdminDashboard />} />
@@ -137,7 +158,6 @@ function App() {
               <Route path="security-requirements/new" element={<SecurityFormEdit />} />
               <Route path="security-requirements/:id/edit" element={<SecurityFormEdit />} />
 
-              {/* Existing Admin Features */}
               <Route path="invoices" element={<Dashboard />} />
               <Route path="invoice/new" element={<InvoiceForm key="invoice-new" />} />
               <Route path="invoice/:id/edit" element={<InvoiceForm key="invoice-edit" />} />
@@ -145,7 +165,6 @@ function App() {
             </Route>
           </Route>
 
-          {/* Employee Routes */}
           <Route element={<RoleProtectedRoute allowedRole="employee" />}>
             <Route path="/employee" element={<Layout />}>
               <Route path="dashboard" element={<EmployeeDashboard />} />
@@ -158,13 +177,12 @@ function App() {
             </Route>
           </Route>
 
-          {/* Legacy redirect for old URLs or root */}
           <Route path="/" element={<Navigate to="/login" replace />} />
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
       </LinkProvider>
     </Router>
   );
-}
+};
 
 export default App;

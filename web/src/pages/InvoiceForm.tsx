@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { z } from 'zod';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { TextInput } from '@astryxdesign/core/TextInput';
@@ -10,158 +11,240 @@ import { Save, Plus, Trash2, ArrowLeft, FileText, FileSpreadsheet, Undo, Redo } 
 import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
 import toast from 'react-hot-toast';
-import api from '../utils/api';
+import api, { extractApiError } from '../utils/api';
 import SignatureUploader from '../components/SignatureUploader';
 
-const getAmountInWords = (amount) => {
-    if (!amount || amount === 0) return '';
-    const num = Math.floor(amount);
-    const point = Math.round((amount - num) * 100);
-    
-    const a = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
-    const b = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
-    
-    const inWords = (n) => {
-        if (n === 0) return '';
-        if (n < 20) return a[n] + ' ';
-        let s = b[Math.floor(n / 10)] + ' ';
-        if (n % 10 > 0) s += a[n % 10] + ' ';
-        return s;
-    };
-    
-    let res = '';
-    let crore = Math.floor(num / 10000000);
-    let lakh = Math.floor((num % 10000000) / 100000);
-    let thousand = Math.floor((num % 100000) / 1000);
-    let hundred = Math.floor((num % 1000) / 100);
-    let rest = num % 100;
-    
-    if (crore > 0) res += inWords(crore) + 'Crore ';
-    if (lakh > 0) res += inWords(lakh) + 'Lakh ';
-    if (thousand > 0) res += inWords(thousand) + 'Thousand ';
-    if (hundred > 0) res += inWords(hundred) + 'Hundred ';
-    if (rest > 0) res += inWords(rest);
-    
-    res = res.trim();
-    if (res.length > 0) res += ' Rupees';
-    
-    if (point > 0) {
-        if (res.length > 0) res += ' and ';
-        res += inWords(point).trim() + ' Paise';
-    }
-    
-    if (res.length > 0) res += ' Only.';
-    
-    return res;
+const getAmountInWords = (amount: number): string => {
+  if (!amount || amount === 0) return '';
+  const num = Math.floor(amount);
+  const point = Math.round((amount - num) * 100);
+
+  const a = [
+    '', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten',
+    'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen',
+  ];
+  const b = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+
+  const inWords = (n: number): string => {
+    if (n === 0) return '';
+    if (n < 20) return `${a[n] ?? ''} `;
+    let s = `${b[Math.floor(n / 10)] ?? ''} `;
+    if (n % 10 > 0) s += `${a[n % 10] ?? ''} `;
+    return s;
+  };
+
+  let res = '';
+  const crore = Math.floor(num / 10000000);
+  const lakh = Math.floor((num % 10000000) / 100000);
+  const thousand = Math.floor((num % 100000) / 1000);
+  const hundred = Math.floor((num % 1000) / 100);
+  const rest = num % 100;
+
+  if (crore > 0) res += `${inWords(crore)}Crore `;
+  if (lakh > 0) res += `${inWords(lakh)}Lakh `;
+  if (thousand > 0) res += `${inWords(thousand)}Thousand `;
+  if (hundred > 0) res += `${inWords(hundred)}Hundred `;
+  if (rest > 0) res += inWords(rest);
+
+  res = res.trim();
+  if (res.length > 0) res += ' Rupees';
+
+  if (point > 0) {
+    if (res.length > 0) res += ' and ';
+    res += `${inWords(point).trim()} Paise`;
+  }
+
+  if (res.length > 0) res += ' Only.';
+
+  return res;
 };
 
-const DEFAULT_TERMS = [
-  "This bill is raised for the services/charges mentioned above.",
-  "Payment shall be made to the bank account details mentioned in this invoice.",
-  "Any applicable taxes, statutory deductions, or withholding shall be dealt with as mutually agreed between the parties.",
-  "Any discrepancy in this bill should be communicated to the vendor within 7 days of receipt.",
-  "This invoice is subject to mutual confirmation of the services/charges and supporting site records, where applicable."
+const DEFAULT_TERMS: string[] = [
+  'This bill is raised for the services/charges mentioned above.',
+  'Payment shall be made to the bank account details mentioned in this invoice.',
+  'Any applicable taxes, statutory deductions, or withholding shall be dealt with as mutually agreed between the parties.',
+  'Any discrepancy in this bill should be communicated to the vendor within 7 days of receipt.',
+  'This invoice is subject to mutual confirmation of the services/charges and supporting site records, where applicable.',
 ];
 
-const parseTerms = (terms) => {
+const parseTerms = (terms: unknown): string[] => {
   if (!terms) return DEFAULT_TERMS;
-  if (Array.isArray(terms)) return terms;
+  if (Array.isArray(terms)) return terms.map((t) => String(t));
   if (typeof terms === 'string') {
     try {
-      const parsed = JSON.parse(terms);
-      if (Array.isArray(parsed)) return parsed;
+      const parsed: unknown = JSON.parse(terms);
+      if (Array.isArray(parsed)) return parsed.map((t) => String(t));
       if (typeof parsed === 'string') {
         try {
-          const secondParse = JSON.parse(parsed);
-          if (Array.isArray(secondParse)) return secondParse;
+          const secondParse: unknown = JSON.parse(parsed);
+          if (Array.isArray(secondParse)) return secondParse.map((t) => String(t));
         } catch {
           return [parsed];
         }
       }
     } catch (e) {
-      console.warn("Could not parse terms_conditions as JSON, using default:", e);
+      console.warn('Could not parse terms_conditions as JSON, using default:', e);
       return DEFAULT_TERMS;
     }
   }
   return DEFAULT_TERMS;
 };
 
-const createItemId = () => {
+const createItemId = (): string => {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
   }
   return `item-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 };
 
-const safeParseDraft = (key) => {
+const strOrEmpty = z.union([z.string(), z.number()]).nullable().optional().transform((v) => (v == null ? '' : String(v)));
+
+const InvoiceDataSchema = z.object({
+  invoice_no: strOrEmpty,
+  invoice_date: strOrEmpty,
+  payment_terms: z.string().nullable().optional().transform((v) => v || 'As mutually agreed'),
+  client_name: strOrEmpty,
+  client_address: strOrEmpty,
+  project_site_details: strOrEmpty,
+  client_project: strOrEmpty,
+  site_id: strOrEmpty,
+  location: strOrEmpty,
+  amount_in_words: strOrEmpty,
+  status: z.string().nullable().optional().transform((v) => v || 'PENDING'),
+  signature_image: z.string().nullable().optional().transform((v) => (v === '' || v === undefined ? null : v)),
+  terms_conditions: z.array(z.string()).optional(),
+});
+
+const InvoiceVendorSchema = z.object({
+  name: strOrEmpty,
+  address: strOrEmpty,
+  contact_no: strOrEmpty,
+  email: strOrEmpty,
+  pan_no: strOrEmpty,
+  bank_holder_name: strOrEmpty,
+  bank_name: strOrEmpty,
+  account_no: strOrEmpty,
+  ifsc_code: strOrEmpty,
+  bank_address: strOrEmpty,
+  signature_image: strOrEmpty,
+});
+
+const InvoiceItemSchema = z.object({
+  id: z.union([z.string(), z.number()]).optional().transform((v) => v ?? createItemId()),
+  description: strOrEmpty,
+  qty: z.union([z.number(), z.string()]).optional().transform((v) => (v === undefined || v === null ? 1 : v)),
+  rate: z.union([z.number(), z.string()]).optional().transform((v) => (v === undefined || v === null ? 0 : v)),
+  amount: z.union([z.number(), z.string()]).optional().transform((v) => (v === undefined || v === null ? 0 : v)),
+  project_site_details: strOrEmpty,
+  client_project: strOrEmpty,
+  site_id: strOrEmpty,
+  location: strOrEmpty,
+});
+
+type InvoiceDataState = z.infer<typeof InvoiceDataSchema> & { terms_conditions: string[] };
+type InvoiceVendorState = z.infer<typeof InvoiceVendorSchema>;
+type InvoiceItemRow = z.infer<typeof InvoiceItemSchema>;
+
+interface HistorySnapshot {
+  invoice: InvoiceDataState;
+  vendor: InvoiceVendorState;
+  items: InvoiceItemRow[];
+}
+
+function safeParseJson(key: string): unknown {
   try {
     const raw = localStorage.getItem(key);
     return raw ? JSON.parse(raw) : null;
   } catch {
+    localStorage.removeItem(key);
     return null;
   }
-};
+}
 
-const InvoiceForm = () => {
-  const { id } = useParams();
+const DEFAULT_INVOICE = (): InvoiceDataState => ({
+  invoice_no: '',
+  invoice_date: new Date().toISOString().split('T')[0] || '',
+  payment_terms: 'As mutually agreed',
+  client_name: '',
+  client_address: '',
+  project_site_details: '',
+  client_project: '',
+  site_id: '',
+  location: '',
+  amount_in_words: '',
+  status: 'PENDING',
+  signature_image: null,
+  terms_conditions: DEFAULT_TERMS,
+});
+
+const DEFAULT_VENDOR = (): InvoiceVendorState => ({
+  name: '',
+  address: '',
+  contact_no: '',
+  email: '',
+  pan_no: '',
+  bank_holder_name: '',
+  bank_name: '',
+  account_no: '',
+  ifsc_code: '',
+  bank_address: '',
+  signature_image: '',
+});
+
+const InvoiceForm: React.FC = () => {
+  const { id } = useParams<{ id?: string }>();
   const navigate = useNavigate();
-  const [loading, setLoading] = useState(id ? true : false);
-  const [saving, setSaving] = useState(false);
+  const [loading, setLoading] = useState<boolean>(Boolean(id));
+  const [saving, setSaving] = useState<boolean>(false);
 
-  const [invoice, setInvoice] = useState(() => {
+  const [invoice, setInvoice] = useState<InvoiceDataState>(() => {
     if (!id) {
-      const parsed = safeParseDraft('draft_invoice');
-      if (parsed && typeof parsed === 'object') {
-        if (parsed.signature_image === '') parsed.signature_image = null;
-        return parsed;
+      const parsed = InvoiceDataSchema.safeParse(safeParseJson('draft_invoice'));
+      if (parsed.success) {
+        return {
+          ...parsed.data,
+          terms_conditions:
+            parsed.data.terms_conditions && parsed.data.terms_conditions.length > 0
+              ? parsed.data.terms_conditions
+              : DEFAULT_TERMS,
+        };
       }
     }
-    return {
-      invoice_no: '',
-      invoice_date: new Date().toISOString().split('T')[0],
-      payment_terms: 'As mutually agreed',
-      client_name: '',
-      client_address: '',
-      project_site_details: '',
-      client_project: '',
-      site_id: '',
-      location: '',
-      amount_in_words: '',
-      status: 'PENDING',
-      signature_image: null,
-      terms_conditions: DEFAULT_TERMS
-    };
+    return DEFAULT_INVOICE();
   });
 
-  const [vendor, setVendor] = useState(() => {
+  const [vendor, setVendor] = useState<InvoiceVendorState>(() => {
     if (!id) {
-      const parsed = safeParseDraft('draft_vendor');
-      if (parsed && typeof parsed === 'object') return parsed;
+      const parsed = InvoiceVendorSchema.safeParse(safeParseJson('draft_vendor'));
+      if (parsed.success) return parsed.data;
     }
-    return {
-      name: '',
-      address: '',
-      email: '',
-      pan_no: '',
-      bank_holder_name: '',
-      bank_name: '',
-      account_no: '',
-      ifsc_code: '',
-      bank_address: '',
-      signature_image: ''
-    };
+    return DEFAULT_VENDOR();
   });
 
-  const [items, setItems] = useState(() => {
+  const [items, setItems] = useState<InvoiceItemRow[]>(() => {
     if (!id) {
-      const parsed = safeParseDraft('draft_items');
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      const parsed = z.array(InvoiceItemSchema).safeParse(safeParseJson('draft_items'));
+      if (parsed.success && parsed.data.length > 0) return parsed.data;
     }
-    return [{ id: createItemId(), description: '', qty: 1, rate: 0, amount: 0, project_site_details: '', client_project: '', site_id: '', location: '' }];
+    return [
+      {
+        id: createItemId(),
+        description: '',
+        qty: 1,
+        rate: 0,
+        amount: 0,
+        project_site_details: '',
+        client_project: '',
+        site_id: '',
+        location: '',
+      },
+    ];
   });
+
+  const calculateTotal = (rows: ReadonlyArray<InvoiceItemRow> = items): number =>
+    rows.reduce((sum, item) => sum + (parseFloat(String(item.amount)) || 0), 0);
 
   useEffect(() => {
-    // Only set if they actually have content, prevents overwriting with blanks
     if (!id && invoice.invoice_no) {
       localStorage.setItem('draft_invoice', JSON.stringify(invoice));
     }
@@ -179,29 +262,88 @@ const InvoiceForm = () => {
     }
   }, [items, id]);
 
+  const fetchVendor = async (): Promise<void> => {
+    try {
+      const res = await api.get<unknown>('/vendors');
+      const parsed = InvoiceVendorSchema.safeParse(res.data);
+      if (parsed.success && Object.values(parsed.data).some((v) => v !== '')) {
+        setVendor((prev) => ({
+          ...prev,
+          ...parsed.data,
+          signature_image: parsed.data.signature_image || prev.signature_image,
+        }));
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const generateInvoiceNumber = async (): Promise<void> => {
+    try {
+      const res = await api.get<{ next_invoice_no?: string }>('/next-invoice-no');
+      setInvoice((prev) => ({ ...prev, invoice_no: res.data?.next_invoice_no || '' }));
+    } catch (err) {
+      console.error('Failed to get next invoice no:', err);
+      const year = new Date().getFullYear();
+      setInvoice((prev) => ({ ...prev, invoice_no: `${year}-${year + 1}-001` }));
+    }
+  };
+
+  const fetchInvoice = async (invoiceId: string): Promise<void> => {
+    try {
+      const res = await api.get<unknown>(`/invoices/${invoiceId}`);
+      const ApiInvoiceSchema = InvoiceDataSchema.extend({
+        terms_conditions: z.unknown().optional(),
+        items: z.array(InvoiceItemSchema).optional(),
+      });
+      const parsed = ApiInvoiceSchema.safeParse(res.data);
+      if (!parsed.success) {
+        toast.error('Failed to parse invoice details');
+        return;
+      }
+      const { items: fetchedItems, terms_conditions: rawTerms, ...invData } = parsed.data;
+      const safeTerms = parseTerms(rawTerms);
+
+      setInvoice((prev) => ({
+        ...prev,
+        ...invData,
+        terms_conditions: safeTerms,
+      }));
+
+      if (fetchedItems && fetchedItems.length > 0) {
+        setItems(fetchedItems);
+      }
+    } catch (err) {
+      console.error('Error loading invoice:', err);
+      toast.error('Failed to load invoice details');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
     fetchVendor();
     if (id) {
-      fetchInvoice();
+      fetchInvoice(id);
     } else {
       generateInvoiceNumber();
     }
   }, [id]);
 
   useEffect(() => {
-    const total = calculateTotal();
-    setInvoice(prev => ({
+    const total = items.reduce((sum, item) => sum + (parseFloat(String(item.amount)) || 0), 0);
+    setInvoice((prev) => ({
       ...prev,
-      amount_in_words: getAmountInWords(total)
+      amount_in_words: getAmountInWords(total),
     }));
   }, [items]);
 
-  const historyRef = useRef([]);
-  const historyIndexRef = useRef(-1);
-  const isUndoRedoRef = useRef(false);
+  const historyRef = useRef<HistorySnapshot[]>([]);
+  const historyIndexRef = useRef<number>(-1);
+  const isUndoRedoRef = useRef<boolean>(false);
 
-  const [canUndo, setCanUndo] = useState(false);
-  const [canRedo, setCanRedo] = useState(false);
+  const [canUndo, setCanUndo] = useState<boolean>(false);
+  const [canRedo, setCanRedo] = useState<boolean>(false);
 
   useEffect(() => {
     if (loading) return;
@@ -214,26 +356,26 @@ const InvoiceForm = () => {
     const timeout = setTimeout(() => {
       const currentHistory = historyRef.current;
       const currentIndex = historyIndexRef.current;
-      
+
       const newHistory = currentHistory.slice(0, currentIndex + 1);
-      
-      const newState = { 
-        invoice: JSON.parse(JSON.stringify(invoice)), 
-        vendor: JSON.parse(JSON.stringify(vendor)), 
-        items: JSON.parse(JSON.stringify(items)) 
+
+      const newState: HistorySnapshot = {
+        invoice: structuredClone(invoice),
+        vendor: structuredClone(vendor),
+        items: structuredClone(items),
       };
-      
+
       const lastState = newHistory[newHistory.length - 1];
       if (lastState && JSON.stringify(lastState) === JSON.stringify(newState)) {
-          return;
+        return;
       }
-      
+
       newHistory.push(newState);
       if (newHistory.length > 50) newHistory.shift();
-      
+
       historyRef.current = newHistory;
       historyIndexRef.current = newHistory.length - 1;
-      
+
       setCanUndo(historyIndexRef.current > 0);
       setCanRedo(historyIndexRef.current < historyRef.current.length - 1);
     }, 500);
@@ -241,127 +383,76 @@ const InvoiceForm = () => {
     return () => clearTimeout(timeout);
   }, [invoice, vendor, items, loading]);
 
-  const handleUndo = () => {
+  const handleUndo = (): void => {
     if (historyIndexRef.current > 0) {
       isUndoRedoRef.current = true;
       historyIndexRef.current -= 1;
-      
+
       const prevState = historyRef.current[historyIndexRef.current];
-      setInvoice(prevState.invoice);
-      setVendor(prevState.vendor);
-      setItems(prevState.items);
-      
+      if (prevState) {
+        setInvoice(prevState.invoice);
+        setVendor(prevState.vendor);
+        setItems(prevState.items);
+      }
+
       setCanUndo(historyIndexRef.current > 0);
       setCanRedo(historyIndexRef.current < historyRef.current.length - 1);
     }
   };
 
-  const handleRedo = () => {
+  const handleRedo = (): void => {
     if (historyIndexRef.current < historyRef.current.length - 1) {
       isUndoRedoRef.current = true;
       historyIndexRef.current += 1;
-      
+
       const nextState = historyRef.current[historyIndexRef.current];
-      setInvoice(nextState.invoice);
-      setVendor(nextState.vendor);
-      setItems(nextState.items);
-      
+      if (nextState) {
+        setInvoice(nextState.invoice);
+        setVendor(nextState.vendor);
+        setItems(nextState.items);
+      }
+
       setCanUndo(historyIndexRef.current > 0);
       setCanRedo(historyIndexRef.current < historyRef.current.length - 1);
     }
   };
 
-  const fetchVendor = async () => {
-    try {
-      const res = await api.get('/vendors');
-      if (res.data && Object.keys(res.data).length > 0) {
-        setVendor(prev => ({
-          ...prev,
-          ...res.data,
-          signature_image: res.data.signature_image || prev.signature_image
-        }));
-      }
-    } catch (err) {
-      console.error(err);
-    }
+  const setInvoiceField = <K extends keyof InvoiceDataState>(
+    name: K,
+    value: InvoiceDataState[K],
+  ): void => {
+    setInvoice((prev) => ({ ...prev, [name]: value }));
   };
 
-  const generateInvoiceNumber = async () => {
-    try {
-        const res = await api.get('/next-invoice-no');
-        setInvoice(prev => ({ ...prev, invoice_no: res.data.next_invoice_no }));
-    } catch (err) {
-        console.error('Failed to get next invoice no:', err);
-        const year = new Date().getFullYear();
-        setInvoice(prev => ({ ...prev, invoice_no: `${year}-${year + 1}-001` }));
-    }
+  const setVendorField = <K extends keyof InvoiceVendorState>(
+    name: K,
+    value: InvoiceVendorState[K],
+  ): void => {
+    setVendor((prev) => ({ ...prev, [name]: value }));
   };
 
-  const fetchInvoice = async () => {
-    try {
-      const res = await api.get(`/invoices/${id}`);
-      const { items: fetchedItems, ...invData } = res.data;
-      
-      const safeTerms = parseTerms(invData.terms_conditions);
-
-      setInvoice(prev => ({
-        ...prev,
-        ...invData,
-        client_name: invData.client_name || '',
-        client_address: invData.client_address || '',
-        payment_terms: invData.payment_terms || 'As mutually agreed',
-        signature_image: invData.signature_image ?? null,
-        terms_conditions: safeTerms
-      }));
-
-      if (fetchedItems && Array.isArray(fetchedItems) && fetchedItems.length > 0) {
-        setItems(fetchedItems.map(item => ({
-          ...item,
-          id: item.id || createItemId(),
-          project_site_details: item.project_site_details || '',
-          client_project: item.client_project || '',
-          site_id: item.site_id || '',
-          location: item.location || '',
-          description: item.description || '',
-          qty: item.qty !== undefined ? item.qty : 1,
-          rate: item.rate !== undefined ? item.rate : 0,
-          amount: item.amount !== undefined ? item.amount : 0
-        })));
-      }
-    } catch (err) {
-      console.error('Error loading invoice:', err);
-      toast.error('Failed to load invoice details');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleInvoiceChange = (e) => {
-    const { name, value } = e.target;
-    setInvoice(prev => ({ ...prev, [name]: value }));
-  };
-
-  const handleVendorChange = (e) => {
-    const { name, value } = e.target;
-    setVendor(prev => ({ ...prev, [name]: value }));
-  };
-
-  const handleItemChange = (itemId, field, value) => {
-    setItems(items.map(item => {
-      if (item.id === itemId) {
-        const updatedItem = { ...item, [field]: value };
+  const handleItemChange = (
+    itemId: string | number,
+    field: keyof InvoiceItemRow,
+    value: string | number,
+  ): void => {
+    setItems((prev) =>
+      prev.map((item) => {
+        if (item.id !== itemId) return item;
+        const updatedItem: InvoiceItemRow = { ...item, [field]: value };
         if (field === 'qty' || field === 'rate') {
-          updatedItem.amount = (parseFloat(updatedItem.qty) || 0) * (parseFloat(updatedItem.rate) || 0);
+          updatedItem.amount =
+            (parseFloat(String(updatedItem.qty)) || 0) *
+            (parseFloat(String(updatedItem.rate)) || 0);
         }
         return updatedItem;
-      }
-      return item;
-    }));
+      }),
+    );
   };
 
-  const addItem = () => {
-    setItems([
-      ...items,
+  const addItem = (): void => {
+    setItems((prev) => [
+      ...prev,
       {
         id: createItemId(),
         description: '',
@@ -371,46 +462,39 @@ const InvoiceForm = () => {
         project_site_details: '',
         client_project: '',
         site_id: '',
-        location: ''
-      }
+        location: '',
+      },
     ]);
   };
 
-  const removeItem = (itemId) => {
+  const removeItem = (itemId: string | number): void => {
     if (items.length > 1) {
-      setItems(items.filter(item => item.id !== itemId));
+      setItems((prev) => prev.filter((item) => item.id !== itemId));
     }
   };
 
-  const calculateTotal = () => {
-    return items.reduce((sum, item) => sum + (parseFloat(item.amount) || 0), 0);
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSubmit = async (): Promise<void> => {
     setSaving(true);
     try {
-      // 1. Save vendor details globally
       await api.post('/vendors', vendor);
 
-      // 2. Save invoice
-      const firstItem = items[0] || {};
+      const firstItem = items[0];
       const payload = {
         ...invoice,
-        project_site_details: invoice.project_site_details || firstItem.project_site_details || '',
-        client_project: invoice.client_project || firstItem.client_project || '',
-        site_id: invoice.site_id || firstItem.site_id || '',
-        location: invoice.location || firstItem.location || '',
+        project_site_details: invoice.project_site_details || firstItem?.project_site_details || '',
+        client_project: invoice.client_project || firstItem?.client_project || '',
+        site_id: invoice.site_id || firstItem?.site_id || '',
+        location: invoice.location || firstItem?.location || '',
         total_amount: calculateTotal(),
         items: items.map((item, index) => ({ ...item, sr_no: index + 1 })),
-        terms_conditions: JSON.stringify(invoice.terms_conditions)
+        terms_conditions: JSON.stringify(invoice.terms_conditions),
       };
 
       if (id) {
         await api.put(`/invoices/${id}`, payload);
         toast.success('Invoice updated successfully');
       } else {
-        const res = await api.post('/invoices', payload);
+        const res = await api.post<{ id: number }>('/invoices', payload);
         toast.success('Invoice created successfully');
         localStorage.removeItem('draft_invoice');
         localStorage.removeItem('draft_vendor');
@@ -419,8 +503,7 @@ const InvoiceForm = () => {
       }
     } catch (err) {
       console.error(err);
-      const errorMsg = err.response?.data?.error || err.message || 'Unknown error';
-      toast.error('Failed to save invoice: ' + errorMsg);
+      toast.error(`Failed to save invoice: ${extractApiError(err, 'Unknown error')}`);
     } finally {
       setSaving(false);
     }
@@ -430,7 +513,6 @@ const InvoiceForm = () => {
 
   return (
     <div className="w-full pb-20 font-sans pt-2">
-      {/* Top Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <Button
           variant="ghost"
@@ -494,7 +576,6 @@ const InvoiceForm = () => {
       </div>
 
       <div className="space-y-6">
-        {/* Header Card */}
         <div className="rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#121216] shadow-card p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
             <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-zinc-400 mb-1">
@@ -528,14 +609,14 @@ const InvoiceForm = () => {
                     ? new Date(invoice.invoice_date)
                     : null
                 }
-                onChange={(date) => {
+                onChange={(date: Date | null) => {
                   if (date) {
                     const offset = date.getTimezoneOffset() * 60000;
                     const localDate = new Date(date.getTime() - offset);
-                    const formattedDate = localDate.toISOString().split('T')[0];
-                    handleInvoiceChange({ target: { name: 'invoice_date', value: formattedDate } });
+                    const formattedDate = localDate.toISOString().split('T')[0] || '';
+                    setInvoiceField('invoice_date', formattedDate);
                   } else {
-                    handleInvoiceChange({ target: { name: 'invoice_date', value: '' } });
+                    setInvoiceField('invoice_date', '');
                   }
                 }}
                 dateFormat="dd/MM/yyyy"
@@ -547,9 +628,7 @@ const InvoiceForm = () => {
           </div>
         </div>
 
-        {/* Parties Grid (Vendor & Client) */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Vendor Card */}
           <div className="rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#121216] shadow-card p-6">
             <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50 mb-4 border-b border-zinc-200/70 dark:border-white/10 pb-2.5">
               Vendor Details
@@ -557,15 +636,15 @@ const InvoiceForm = () => {
             <div className="space-y-4">
               <TextInput
                 label="Vendor Name"
-                value={vendor.name || ''}
-                onChange={(val) => handleVendorChange({ target: { name: 'name', value: val } })}
+                value={vendor.name}
+                onChange={(val) => setVendorField('name', val)}
                 placeholder="Enter vendor name"
                 width="100%"
               />
               <TextArea
                 label="Address"
-                value={vendor.address || ''}
-                onChange={(val) => handleVendorChange({ target: { name: 'address', value: val } })}
+                value={vendor.address}
+                onChange={(val) => setVendorField('address', val)}
                 placeholder="Enter vendor address"
                 rows={2}
                 width="100%"
@@ -573,31 +652,30 @@ const InvoiceForm = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <TextInput
                   label="Contact No"
-                  value={vendor.contact_no || ''}
-                  onChange={(val) => handleVendorChange({ target: { name: 'contact_no', value: val } })}
+                  value={vendor.contact_no}
+                  onChange={(val) => setVendorField('contact_no', val)}
                   placeholder="Contact number"
                   width="100%"
                 />
                 <TextInput
                   type="email"
                   label="Email ID"
-                  value={vendor.email || ''}
-                  onChange={(val) => handleVendorChange({ target: { name: 'email', value: val } })}
+                  value={vendor.email}
+                  onChange={(val) => setVendorField('email', val)}
                   placeholder="vendor@example.com"
                   width="100%"
                 />
               </div>
               <TextInput
                 label="PAN No"
-                value={vendor.pan_no || ''}
-                onChange={(val) => handleVendorChange({ target: { name: 'pan_no', value: val } })}
+                value={vendor.pan_no}
+                onChange={(val) => setVendorField('pan_no', val)}
                 placeholder="ABCDE1234F"
                 width="100%"
               />
             </div>
           </div>
 
-          {/* Client Card */}
           <div className="rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#121216] shadow-card p-6">
             <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50 mb-4 border-b border-zinc-200/70 dark:border-white/10 pb-2.5">
               Bill To (Client)
@@ -605,23 +683,23 @@ const InvoiceForm = () => {
             <div className="space-y-4">
               <TextInput
                 label="Client Name"
-                value={invoice.client_name || ''}
-                onChange={(val) => handleInvoiceChange({ target: { name: 'client_name', value: val } })}
+                value={invoice.client_name}
+                onChange={(val) => setInvoiceField('client_name', val)}
                 placeholder="Enter client name"
                 width="100%"
               />
               <TextArea
                 label="Client Address"
-                value={invoice.client_address || ''}
-                onChange={(val) => handleInvoiceChange({ target: { name: 'client_address', value: val } })}
+                value={invoice.client_address}
+                onChange={(val) => setInvoiceField('client_address', val)}
                 placeholder="Enter client address"
                 rows={2}
                 width="100%"
               />
               <TextInput
                 label="Payment Terms"
-                value={invoice.payment_terms || ''}
-                onChange={(val) => handleInvoiceChange({ target: { name: 'payment_terms', value: val } })}
+                value={invoice.payment_terms}
+                onChange={(val) => setInvoiceField('payment_terms', val)}
                 placeholder="e.g. As mutually agreed"
                 width="100%"
               />
@@ -629,7 +707,6 @@ const InvoiceForm = () => {
           </div>
         </div>
 
-        {/* Line Items Card */}
         <div className="rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#121216] shadow-card overflow-hidden">
           <div className="p-4 sm:p-5 border-b border-zinc-200/70 dark:border-white/10 bg-zinc-50/90 dark:bg-white/[0.04] flex justify-between items-center">
             <div className="flex items-center gap-2.5">
@@ -668,7 +745,7 @@ const InvoiceForm = () => {
                   <div className="lg:col-span-5 space-y-3">
                     <TextInput
                       label="Project / Site Details"
-                      value={item.project_site_details || ''}
+                      value={item.project_site_details}
                       onChange={(val) => handleItemChange(item.id, 'project_site_details', val)}
                       placeholder="Site Name"
                       width="100%"
@@ -676,14 +753,14 @@ const InvoiceForm = () => {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <TextInput
                         label="Client Project"
-                        value={item.client_project || ''}
+                        value={item.client_project}
                         onChange={(val) => handleItemChange(item.id, 'client_project', val)}
                         placeholder="Project"
                         width="100%"
                       />
                       <TextInput
                         label="Site ID"
-                        value={item.site_id || ''}
+                        value={item.site_id}
                         onChange={(val) => handleItemChange(item.id, 'site_id', val)}
                         placeholder="ID"
                         width="100%"
@@ -691,7 +768,7 @@ const InvoiceForm = () => {
                     </div>
                     <TextInput
                       label="Location"
-                      value={item.location || ''}
+                      value={item.location}
                       onChange={(val) => handleItemChange(item.id, 'location', val)}
                       placeholder="Location"
                       width="100%"
@@ -701,7 +778,7 @@ const InvoiceForm = () => {
                   <div className="lg:col-span-4">
                     <TextArea
                       label="Description"
-                      value={item.description || ''}
+                      value={item.description}
                       onChange={(val) => handleItemChange(item.id, 'description', val)}
                       placeholder="Enter detailed description..."
                       rows={6}
@@ -741,7 +818,7 @@ const InvoiceForm = () => {
                         Amount
                       </span>
                       <div className="font-display text-xl font-bold text-zinc-950 dark:text-zinc-50">
-                        ₹{parseFloat(item.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        ₹{parseFloat(String(item.amount || 0)).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                       </div>
                     </div>
                   </div>
@@ -770,7 +847,6 @@ const InvoiceForm = () => {
           </div>
         </div>
 
-        {/* Bank & Payment Details */}
         <div className="rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#121216] shadow-card p-6">
           <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50 mb-4 border-b border-zinc-200/70 dark:border-white/10 pb-2.5">
             Bank / Payment Details
@@ -779,45 +855,44 @@ const InvoiceForm = () => {
             <div className="sm:col-span-2">
               <TextInput
                 label="Account Holder Name"
-                value={vendor.bank_holder_name || ''}
-                onChange={(val) => handleVendorChange({ target: { name: 'bank_holder_name', value: val } })}
+                value={vendor.bank_holder_name}
+                onChange={(val) => setVendorField('bank_holder_name', val)}
                 width="100%"
               />
             </div>
             <TextInput
               label="Bank Name"
-              value={vendor.bank_name || ''}
-              onChange={(val) => handleVendorChange({ target: { name: 'bank_name', value: val } })}
+              value={vendor.bank_name}
+              onChange={(val) => setVendorField('bank_name', val)}
               width="100%"
             />
             <TextInput
               label="Account No."
-              value={vendor.account_no || ''}
-              onChange={(val) => handleVendorChange({ target: { name: 'account_no', value: val } })}
+              value={vendor.account_no}
+              onChange={(val) => setVendorField('account_no', val)}
               width="100%"
             />
             <TextInput
               label="IFSC Code"
-              value={vendor.ifsc_code || ''}
-              onChange={(val) => handleVendorChange({ target: { name: 'ifsc_code', value: val } })}
+              value={vendor.ifsc_code}
+              onChange={(val) => setVendorField('ifsc_code', val)}
               width="100%"
             />
             <div className="sm:col-span-2 md:col-span-3">
               <TextInput
                 label="Bank Address"
-                value={vendor.bank_address || ''}
-                onChange={(val) => handleVendorChange({ target: { name: 'bank_address', value: val } })}
+                value={vendor.bank_address}
+                onChange={(val) => setVendorField('bank_address', val)}
                 width="100%"
               />
             </div>
           </div>
         </div>
 
-        {/* Terms and Signatures */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#121216] shadow-card p-6">
             <h2 className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50 mb-4 border-b border-zinc-200/70 dark:border-white/10 pb-2.5">
-              Terms & Conditions
+              Terms &amp; Conditions
             </h2>
             <div className="space-y-3">
               {(Array.isArray(invoice.terms_conditions) ? invoice.terms_conditions : DEFAULT_TERMS).map(
@@ -842,7 +917,7 @@ const InvoiceForm = () => {
                       />
                     </div>
                   </div>
-                )
+                ),
               )}
             </div>
           </div>

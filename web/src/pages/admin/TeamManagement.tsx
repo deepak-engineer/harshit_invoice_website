@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { z } from 'zod';
 import {
   UsersRound,
   Plus,
@@ -11,6 +12,7 @@ import {
   Wallet,
   Crown,
 } from 'lucide-react';
+import type { TeamDetail, TeamSummary } from '@crons/shared';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Badge } from '@astryxdesign/core/Badge';
@@ -26,24 +28,50 @@ import {
   LoadingView,
   EmptyView,
 } from '../../components/ui/AstryxUI';
-import api, { v1Api } from '../../utils/api';
+import api, { extractApiError, v1Api } from '../../utils/api';
 import { INDIAN_STATES } from '../../utils/indianStates';
 import { formatINR, getCurrentIstMonth } from '@crons/shared';
 import toast from 'react-hot-toast';
 
-const TeamManagement = () => {
-  const [teams, setTeams] = useState([]);
-  const [employees, setEmployees] = useState([]);
-  const [loading, setLoading] = useState(true);
+const LegacyEmployeeOptionSchema = z.object({
+  id: z.coerce.number().int(),
+  emp_id: z.string().default(''),
+  name: z.string().default(''),
+  state: z.string().nullable().optional(),
+  status: z.string().default('ACTIVE'),
+});
 
-  const [selectedTeamId, setSelectedTeamId] = useState(null);
-  const [teamDetail, setTeamDetail] = useState(null);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [detailTab, setDetailTab] = useState('members');
-  const [payrollMonth, setPayrollMonth] = useState(() => getCurrentIstMonth());
+type EmployeeOption = z.infer<typeof LegacyEmployeeOptionSchema>;
+type DetailTab = 'members' | 'sites' | 'attendance' | 'payroll';
 
-  // Team Create/Edit Modal
-  const [formModal, setFormModal] = useState({
+interface TeamFormModalState {
+  isOpen: boolean;
+  editId: number | null;
+  name: string;
+  lead_employee_id: string;
+  state: string;
+  saving: boolean;
+}
+
+interface AddMembersModalState {
+  isOpen: boolean;
+  chosenIds: number[];
+  search: string;
+  saving: boolean;
+}
+
+const TeamManagement: React.FC = () => {
+  const [teams, setTeams] = useState<TeamSummary[]>([]);
+  const [employees, setEmployees] = useState<EmployeeOption[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+
+  const [selectedTeamId, setSelectedTeamId] = useState<number | null>(null);
+  const [teamDetail, setTeamDetail] = useState<TeamDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState<boolean>(false);
+  const [detailTab, setDetailTab] = useState<DetailTab>('members');
+  const [payrollMonth, setPayrollMonth] = useState<string>(() => getCurrentIstMonth());
+
+  const [formModal, setFormModal] = useState<TeamFormModalState>({
     isOpen: false,
     editId: null,
     name: '',
@@ -52,47 +80,48 @@ const TeamManagement = () => {
     saving: false,
   });
 
-  // Bulk Member Selection / Modal
-  const [selectedMemberIds, setSelectedMemberIds] = useState([]);
-  const [addMembersModal, setAddMembersModal] = useState({
+  const [selectedMemberIds, setSelectedMemberIds] = useState<number[]>([]);
+  const [addMembersModal, setAddMembersModal] = useState<AddMembersModalState>({
     isOpen: false,
     chosenIds: [],
     search: '',
     saving: false,
   });
 
-  const loadTeamsAndEmployees = useCallback(async () => {
+  const loadTeamsAndEmployees = useCallback(async (): Promise<void> => {
     setLoading(true);
     try {
       const [tRes, eRes] = await Promise.all([
-        v1Api.get('/teams'),
-        api.get('/admin/employees'),
+        v1Api.get<{ data?: TeamSummary[] }>('/teams'),
+        api.get<unknown>('/admin/employees'),
       ]);
       const list = Array.isArray(tRes.data?.data) ? tRes.data.data : [];
+      const parsedEmps = z.array(LegacyEmployeeOptionSchema).safeParse(eRes.data);
       setTeams(list);
-      setEmployees(Array.isArray(eRes.data) ? eRes.data : []);
-      if (list.length > 0 && !selectedTeamId) {
-        setSelectedTeamId(list[0].id);
+      setEmployees(parsedEmps.success ? parsedEmps.data : []);
+      const firstTeam = list[0];
+      if (firstTeam && !selectedTeamId) {
+        setSelectedTeamId(firstTeam.id);
       }
     } catch (err) {
-      toast.error(err?.response?.data?.error?.message || 'Failed to load teams.');
+      toast.error(extractApiError(err, 'Failed to load teams.'));
     } finally {
       setLoading(false);
     }
   }, [selectedTeamId]);
 
-  const loadTeamDetail = useCallback(async (teamId, month) => {
+  const loadTeamDetail = useCallback(async (teamId: number | null, month: string): Promise<void> => {
     if (!teamId) {
       setTeamDetail(null);
       return;
     }
     setDetailLoading(true);
     try {
-      const res = await v1Api.get(`/teams/${teamId}`, { params: { month } });
+      const res = await v1Api.get<TeamDetail>(`/teams/${teamId}`, { params: { month } });
       setTeamDetail(res.data);
       setSelectedMemberIds([]);
     } catch (err) {
-      toast.error(err?.response?.data?.error?.message || 'Failed to load team details.');
+      toast.error(extractApiError(err, 'Failed to load team details.'));
       setTeamDetail(null);
     } finally {
       setDetailLoading(false);
@@ -109,7 +138,7 @@ const TeamManagement = () => {
     }
   }, [selectedTeamId, payrollMonth, loadTeamDetail]);
 
-  const openCreateTeam = () => {
+  const openCreateTeam = (): void => {
     setFormModal({
       isOpen: true,
       editId: null,
@@ -120,7 +149,7 @@ const TeamManagement = () => {
     });
   };
 
-  const openEditTeam = (team) => {
+  const openEditTeam = (team: TeamSummary): void => {
     setFormModal({
       isOpen: true,
       editId: team.id,
@@ -131,7 +160,7 @@ const TeamManagement = () => {
     });
   };
 
-  const handleSaveTeam = async (e) => {
+  const handleSaveTeam = async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault();
     if (!formModal.name || formModal.name.trim().length < 2) {
       toast.error('Team name must be at least 2 characters.');
@@ -150,8 +179,8 @@ const TeamManagement = () => {
         await v1Api.put(`/teams/${formModal.editId}`, payload);
         toast.success('Team updated.');
       } else {
-        const res = await v1Api.post('/teams', payload);
-        targetId = res.data?.id || targetId;
+        const res = await v1Api.post<{ id?: number }>('/teams', payload);
+        targetId = res.data?.id ?? targetId;
         toast.success('Team created.');
       }
       setFormModal((p) => ({ ...p, isOpen: false, saving: false }));
@@ -161,12 +190,12 @@ const TeamManagement = () => {
         await loadTeamDetail(targetId, payrollMonth);
       }
     } catch (err) {
-      toast.error(err?.response?.data?.error?.message || 'Failed to save team.');
+      toast.error(extractApiError(err, 'Failed to save team.'));
       setFormModal((p) => ({ ...p, saving: false }));
     }
   };
 
-  const handleDeleteTeam = async (team) => {
+  const handleDeleteTeam = async (team: TeamSummary): Promise<void> => {
     if (!window.confirm(`Delete team "${team.name}"? Members and reserved sites will become unassigned.`)) {
       return;
     }
@@ -179,14 +208,14 @@ const TeamManagement = () => {
       }
       await loadTeamsAndEmployees();
     } catch (err) {
-      toast.error(err?.response?.data?.error?.message || 'Delete failed.');
+      toast.error(extractApiError(err, 'Delete failed.'));
     }
   };
 
-  const handleBulkRemoveMembers = async () => {
+  const handleBulkRemoveMembers = async (): Promise<void> => {
     if (!selectedTeamId || selectedMemberIds.length === 0) return;
     try {
-      const res = await v1Api.post(`/teams/${selectedTeamId}/members`, {
+      const res = await v1Api.post<TeamDetail>(`/teams/${selectedTeamId}/members`, {
         action: 'REMOVE',
         employee_ids: selectedMemberIds,
       });
@@ -195,11 +224,11 @@ const TeamManagement = () => {
       toast.success('Selected members removed from team.');
       await loadTeamsAndEmployees();
     } catch (err) {
-      toast.error(err?.response?.data?.error?.message || 'Failed to remove members.');
+      toast.error(extractApiError(err, 'Failed to remove members.'));
     }
   };
 
-  const handleBulkAddMembers = async (e) => {
+  const handleBulkAddMembers = async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault();
     if (!selectedTeamId || addMembersModal.chosenIds.length === 0) {
       toast.error('Select at least one employee.');
@@ -207,7 +236,7 @@ const TeamManagement = () => {
     }
     setAddMembersModal((p) => ({ ...p, saving: true }));
     try {
-      const res = await v1Api.post(`/teams/${selectedTeamId}/members`, {
+      const res = await v1Api.post<TeamDetail>(`/teams/${selectedTeamId}/members`, {
         action: 'ADD',
         employee_ids: addMembersModal.chosenIds,
       });
@@ -216,7 +245,7 @@ const TeamManagement = () => {
       toast.success('Members assigned to team.');
       await loadTeamsAndEmployees();
     } catch (err) {
-      toast.error(err?.response?.data?.error?.message || 'Failed to add members.');
+      toast.error(extractApiError(err, 'Failed to add members.'));
       setAddMembersModal((p) => ({ ...p, saving: false }));
     }
   };
@@ -268,7 +297,6 @@ const TeamManagement = () => {
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Teams List Column */}
         <div className="lg:col-span-4 space-y-3">
           {teams.length === 0 ? (
             <AppCard padding={6}>
@@ -350,7 +378,6 @@ const TeamManagement = () => {
           )}
         </div>
 
-        {/* Selected Team Detail Panel */}
         <div className="lg:col-span-8">
           {!selectedTeamId ? (
             <AppCard padding={8}>
@@ -382,7 +409,11 @@ const TeamManagement = () => {
 
                 <SegmentedControl
                   value={detailTab}
-                  onChange={setDetailTab}
+                  onChange={(v) => {
+                    if (v === 'members' || v === 'sites' || v === 'attendance' || v === 'payroll') {
+                      setDetailTab(v);
+                    }
+                  }}
                   label="Team detail sections"
                   size="sm"
                 >
@@ -443,7 +474,7 @@ const TeamManagement = () => {
                                 }
                                 onChange={(checked) =>
                                   setSelectedMemberIds(
-                                    checked ? teamDetail.members.map((m) => m.id) : []
+                                    checked ? teamDetail.members.map((m) => m.id) : [],
                                   )
                                 }
                               />
@@ -465,7 +496,7 @@ const TeamManagement = () => {
                                   value={selectedMemberIds.includes(m.id)}
                                   onChange={(checked) =>
                                     setSelectedMemberIds((prev) =>
-                                      checked ? [...prev, m.id] : prev.filter((id) => id !== m.id)
+                                      checked ? [...prev, m.id] : prev.filter((id) => id !== m.id),
                                     )
                                   }
                                 />
@@ -484,7 +515,7 @@ const TeamManagement = () => {
                               </td>
                               <td className="px-4 py-2.5">
                                 <Badge
-                                  variant={m.can_self_pick_sites ? 'green' : 'gray'}
+                                  variant={m.can_self_pick_sites ? 'green' : 'neutral'}
                                   label={m.can_self_pick_sites ? 'ENABLED' : 'LOCKED'}
                                 />
                               </td>
@@ -624,7 +655,6 @@ const TeamManagement = () => {
         </div>
       </div>
 
-      {/* Create / Edit Team Modal */}
       <AppModal
         isOpen={formModal.isOpen}
         onClose={() => setFormModal((p) => ({ ...p, isOpen: false }))}
@@ -675,7 +705,6 @@ const TeamManagement = () => {
         </form>
       </AppModal>
 
-      {/* Bulk Add Members Modal */}
       <AppModal
         isOpen={addMembersModal.isOpen}
         onClose={() => setAddMembersModal((p) => ({ ...p, isOpen: false }))}

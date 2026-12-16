@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
+import { z } from 'zod';
 import {
   Plus,
   Edit2,
   Camera,
   CheckCircle,
   Trash2,
-  Wallet,
   ChevronLeft,
   ChevronRight,
   Shield,
@@ -16,6 +16,7 @@ import {
   Users,
   Search,
 } from 'lucide-react';
+import type { SalaryReportResponse } from '@crons/shared';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Badge } from '@astryxdesign/core/Badge';
@@ -30,35 +31,107 @@ import {
   LoadingView,
   EmptyView,
 } from '../../components/ui/AstryxUI';
-import api, { v1Api } from '../../utils/api';
+import api, { extractApiError, v1Api } from '../../utils/api';
 import toast from 'react-hot-toast';
 import PhotoUploadModal from './PhotoUploadModal';
 import { INDIAN_STATES } from '../../utils/indianStates';
 import { formatINR, paiseFromRupeesString, toIstDate } from '@crons/shared';
 
-const EmployeeManagement = () => {
-  const [employees, setEmployees] = useState([]);
-  const [sites, setSites] = useState([]);
-  const [loading, setLoading] = useState(true);
+const LegacyEmployeeSchema = z
+  .object({
+    id: z.coerce.number().int(),
+    emp_id: z.string().default(''),
+    name: z.string().default(''),
+    email: z.string().nullable().optional(),
+    daily_salary: z.union([z.string(), z.number()]).nullable().optional().transform((v) => (v == null ? '' : String(v))),
+    site_id: z.union([z.number(), z.string()]).nullable().optional(),
+    team_id: z.union([z.number(), z.string()]).nullable().optional(),
+    photo: z.string().nullable().optional(),
+    status: z.string().default('ACTIVE'),
+    state: z.string().nullable().optional(),
+    is_active: z.union([z.number(), z.boolean()]).default(1),
+    designation: z.string().nullable().optional(),
+    can_self_pick_sites: z.union([z.number(), z.boolean()]).optional(),
+  })
+  .loose();
+
+const LegacySiteSchema = z.object({
+  id: z.coerce.number().int(),
+  name: z.string().default(''),
+  code: z.string().default(''),
+});
+
+const SalaryHistoryEntrySchema = z.object({
+  id: z.coerce.number().int(),
+  effective_from: z.string(),
+  daily_paise: z.coerce.number().int(),
+});
+
+type LegacyEmployee = z.infer<typeof LegacyEmployeeSchema>;
+type LegacySite = z.infer<typeof LegacySiteSchema>;
+type SalaryHistoryEntry = z.infer<typeof SalaryHistoryEntrySchema>;
+
+interface EmployeeFormState {
+  emp_id: string;
+  first_name: string;
+  last_name: string;
+  email: string;
+  daily_salary: string;
+  site_id: string;
+  team_id: string;
+  photo: string;
+  status: string;
+  state: string;
+}
+
+interface NewSiteFormState {
+  name: string;
+  code: string;
+  address: string;
+  state: string;
+  status: string;
+}
+
+interface SalaryModalState {
+  isOpen: boolean;
+  emp: LegacyEmployee | null;
+  isApproveMode: boolean;
+}
+
+interface SalaryReportModalState {
+  isOpen: boolean;
+  emp: LegacyEmployee | null;
+  month: number;
+  year: number;
+  data: SalaryReportResponse | null;
+  loading: boolean;
+}
+
+const isFlagTrue = (v: number | boolean): boolean => v === true || Number(v) === 1;
+
+const EmployeeManagement: React.FC = () => {
+  const [employees, setEmployees] = useState<LegacyEmployee[]>([]);
+  const [sites, setSites] = useState<LegacySite[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
 
   const isSuperAdmin = localStorage.getItem('is_super_admin') === 'true';
 
-  const [isFormOpen, setIsFormOpen] = useState(false);
-  const [isFaceOpen, setIsFaceOpen] = useState(false);
-  const [viewingPhoto, setViewingPhoto] = useState(null);
-  const [salaryModal, setSalaryModal] = useState({
+  const [isFormOpen, setIsFormOpen] = useState<boolean>(false);
+  const [isFaceOpen, setIsFaceOpen] = useState<boolean>(false);
+  const [viewingPhoto, setViewingPhoto] = useState<string | null>(null);
+  const [salaryModal, setSalaryModal] = useState<SalaryModalState>({
     isOpen: false,
     emp: null,
     isApproveMode: false,
   });
-  const [salaryInput, setSalaryInput] = useState('');
-  const [salaryEffectiveFrom, setSalaryEffectiveFrom] = useState(() => toIstDate(new Date()));
-  const [salaryReason, setSalaryReason] = useState('Salary rate updated by admin');
-  const [salaryHistory, setSalaryHistory] = useState([]);
-  const [siteInput, setSiteInput] = useState('');
-  const [designationInput, setDesignationInput] = useState('');
-  const [canSelfPickInput, setCanSelfPickInput] = useState(true);
-  const [salaryReportModal, setSalaryReportModal] = useState({
+  const [salaryInput, setSalaryInput] = useState<string>('');
+  const [salaryEffectiveFrom, setSalaryEffectiveFrom] = useState<string>(() => toIstDate(new Date()));
+  const [salaryReason, setSalaryReason] = useState<string>('Salary rate updated by admin');
+  const [salaryHistory, setSalaryHistory] = useState<SalaryHistoryEntry[]>([]);
+  const [siteInput, setSiteInput] = useState<string>('');
+  const [designationInput, setDesignationInput] = useState<string>('');
+  const [canSelfPickInput, setCanSelfPickInput] = useState<boolean>(true);
+  const [salaryReportModal, setSalaryReportModal] = useState<SalaryReportModalState>({
     isOpen: false,
     emp: null,
     month: new Date().getMonth() + 1,
@@ -67,15 +140,15 @@ const EmployeeManagement = () => {
     loading: false,
   });
 
-  const [searchTerm, setSearchTerm] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [selectedIds, setSelectedIds] = useState([]);
-  const [filteredEmployees, setFilteredEmployees] = useState([]);
-  const [currentPage, setCurrentPage] = useState(1);
+  const [searchTerm, setSearchTerm] = useState<string>('');
+  const [debouncedSearch, setDebouncedSearch] = useState<string>('');
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [filteredEmployees, setFilteredEmployees] = useState<LegacyEmployee[]>([]);
+  const [currentPage, setCurrentPage] = useState<number>(1);
   const ITEMS_PER_PAGE = 10;
 
-  const [selectedEmp, setSelectedEmp] = useState(null);
-  const [formData, setFormData] = useState({
+  const [selectedEmp, setSelectedEmp] = useState<LegacyEmployee | null>(null);
+  const [formData, setFormData] = useState<EmployeeFormState>({
     emp_id: '',
     first_name: '',
     last_name: '',
@@ -87,27 +160,31 @@ const EmployeeManagement = () => {
     status: 'ACTIVE',
     state: '',
   });
-  const [newSiteData, setNewSiteData] = useState({
+  const [newSiteData, setNewSiteData] = useState<NewSiteFormState>({
     name: '',
     code: '',
     address: '',
     state: '',
     status: 'ACTIVE',
   });
-  const [submittingForm, setSubmittingForm] = useState(false);
-  const [isEmailVerified, setIsEmailVerified] = useState(false);
-  const [otpSent, setOtpSent] = useState(false);
-  const [otp, setOtp] = useState('');
-  const [verifyingOtp, setVerifyingOtp] = useState(false);
+  const [submittingForm, setSubmittingForm] = useState<boolean>(false);
+  const [isEmailVerified, setIsEmailVerified] = useState<boolean>(false);
+  const [otpSent, setOtpSent] = useState<boolean>(false);
+  const [otp, setOtp] = useState<string>('');
+  const [verifyingOtp, setVerifyingOtp] = useState<boolean>(false);
 
-  const fetchData = async () => {
+  const apiRootBase = (api.defaults.baseURL || '/invoice_backend/api').replace(/\/api$/, '');
+
+  const fetchData = async (): Promise<void> => {
     try {
       const [empRes, siteRes] = await Promise.all([
-        api.get('/admin/employees'),
-        api.get('/admin/sites'),
+        api.get<unknown>('/admin/employees'),
+        api.get<unknown>('/admin/sites'),
       ]);
-      setEmployees(empRes.data);
-      setSites(siteRes.data);
+      const parsedEmps = z.array(LegacyEmployeeSchema).safeParse(empRes.data);
+      const parsedSites = z.array(LegacySiteSchema).safeParse(siteRes.data);
+      setEmployees(parsedEmps.success ? parsedEmps.data : []);
+      setSites(parsedSites.success ? parsedSites.data : []);
     } catch {
       toast.error('Failed to load data');
     } finally {
@@ -135,14 +212,14 @@ const EmployeeManagement = () => {
         employees.filter(
           (emp) =>
             (emp.emp_id && emp.emp_id.toLowerCase().includes(lowerSearch)) ||
-            (emp.name && emp.name.toLowerCase().includes(lowerSearch))
-        )
+            (emp.name && emp.name.toLowerCase().includes(lowerSearch)),
+        ),
       );
     }
     setCurrentPage(1);
   }, [debouncedSearch, employees]);
 
-  const handleSelectAll = (checked) => {
+  const handleSelectAll = (checked: boolean): void => {
     if (checked) {
       setSelectedIds(filteredEmployees.map((emp) => emp.id));
     } else {
@@ -150,7 +227,7 @@ const EmployeeManagement = () => {
     }
   };
 
-  const handleSelect = (id) => {
+  const handleSelect = (id: number): void => {
     if (selectedIds.includes(id)) {
       setSelectedIds(selectedIds.filter((selectedId) => selectedId !== id));
     } else {
@@ -158,7 +235,7 @@ const EmployeeManagement = () => {
     }
   };
 
-  const handleBulkDelete = async () => {
+  const handleBulkDelete = async (): Promise<void> => {
     if (selectedIds.length === 0) return;
     if (window.confirm(`Are you sure you want to delete ${selectedIds.length} employees?`)) {
       try {
@@ -167,12 +244,12 @@ const EmployeeManagement = () => {
         setSelectedIds([]);
         fetchData();
       } catch (error) {
-        toast.error(error.response?.data?.error || 'Failed to delete employees');
+        toast.error(extractApiError(error, 'Failed to delete employees'));
       }
     }
   };
 
-  const handleSendOtp = async () => {
+  const handleSendOtp = async (): Promise<void> => {
     if (!formData.email) {
       toast.error('Please enter email first');
       return;
@@ -183,13 +260,13 @@ const EmployeeManagement = () => {
       setOtpSent(true);
       toast.success('OTP sent to email');
     } catch (error) {
-      toast.error(error.response?.data?.error || 'Failed to send OTP');
+      toast.error(extractApiError(error, 'Failed to send OTP'));
     } finally {
       setVerifyingOtp(false);
     }
   };
 
-  const handleVerifyOtp = async () => {
+  const handleVerifyOtp = async (): Promise<void> => {
     if (!otp) {
       toast.error('Please enter OTP');
       return;
@@ -200,13 +277,13 @@ const EmployeeManagement = () => {
       setIsEmailVerified(true);
       toast.success('Email verified successfully!');
     } catch (error) {
-      toast.error(error.response?.data?.error || 'Failed to verify OTP');
+      toast.error(extractApiError(error, 'Failed to verify OTP'));
     } finally {
       setVerifyingOtp(false);
     }
   };
 
-  const handleFormSubmit = async (e) => {
+  const handleFormSubmit = async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault();
     if (!selectedEmp && !isEmailVerified) {
       toast.error('Please verify the email with OTP first');
@@ -216,8 +293,8 @@ const EmployeeManagement = () => {
     try {
       let finalSiteId = formData.site_id;
       if (finalSiteId === 'NEW_SITE') {
-        const siteRes = await api.post('/admin/sites', newSiteData);
-        finalSiteId = siteRes.data.id;
+        const siteRes = await api.post<{ id: number }>('/admin/sites', newSiteData);
+        finalSiteId = String(siteRes.data.id);
       }
 
       const payload = {
@@ -236,26 +313,26 @@ const EmployeeManagement = () => {
       setIsFormOpen(false);
       fetchData();
     } catch (error) {
-      toast.error(error.response?.data?.error || 'Operation failed');
+      toast.error(extractApiError(error, 'Operation failed'));
     } finally {
       setSubmittingForm(false);
     }
   };
 
-  const handleDelete = async (id) => {
+  const handleDelete = async (id: number): Promise<void> => {
     if (window.confirm('Are you sure you want to delete this employee?')) {
       try {
         await api.delete(`/admin/employees/${id}`);
         toast.success('Employee deleted successfully');
         fetchData();
       } catch (error) {
-        toast.error(error.response?.data?.error || 'Failed to delete employee');
+        toast.error(extractApiError(error, 'Failed to delete employee'));
       }
     }
   };
 
-  const handleToggleStatus = async (emp) => {
-    const isCurrentlyActive = emp.is_active == 1;
+  const handleToggleStatus = async (emp: LegacyEmployee): Promise<void> => {
+    const isCurrentlyActive = isFlagTrue(emp.is_active);
     try {
       await api.put(`/superadmin/employees/${emp.id}/toggle`, {
         is_active: isCurrentlyActive ? 0 : 1,
@@ -263,11 +340,11 @@ const EmployeeManagement = () => {
       toast.success(`Employee ${isCurrentlyActive ? 'blocked' : 'unblocked'} successfully`);
       fetchData();
     } catch (error) {
-      toast.error(error.response?.data?.error || 'Failed to toggle employee status');
+      toast.error(extractApiError(error, 'Failed to toggle employee status'));
     }
   };
 
-  const handleEmployeeStatusToggle = async (emp) => {
+  const handleEmployeeStatusToggle = async (emp: LegacyEmployee): Promise<void> => {
     if (emp.status === 'PENDING') return;
     const newStatus = emp.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
     try {
@@ -275,44 +352,51 @@ const EmployeeManagement = () => {
       toast.success(`Status updated to ${newStatus}`);
       fetchData();
     } catch (error) {
-      toast.error(error.response?.data?.error || 'Failed to update status');
+      toast.error(extractApiError(error, 'Failed to update status'));
     }
   };
 
-  const loadSalaryHistory = async (empId) => {
+  const loadSalaryHistory = async (empId: number): Promise<void> => {
     try {
-      const res = await v1Api.get(`/employees/${empId}/salary-history`);
-      setSalaryHistory(Array.isArray(res.data?.items) ? res.data.items : []);
+      const res = await v1Api.get<{ items?: unknown }>(`/employees/${empId}/salary-history`);
+      const parsed = z.array(SalaryHistoryEntrySchema).safeParse(res.data?.items);
+      setSalaryHistory(parsed.success ? parsed.data : []);
     } catch {
       setSalaryHistory([]);
     }
   };
 
-  const handleApprove = (emp) => {
+  const handleApprove = (emp: LegacyEmployee): void => {
     setSalaryInput(emp.daily_salary || '');
     setSalaryEffectiveFrom(toIstDate(new Date()));
     setSalaryReason('Initial salary rate on approval');
     setSiteInput(emp.site_id ? String(emp.site_id) : '');
     setDesignationInput(emp.designation || '');
-    setCanSelfPickInput(emp.can_self_pick_sites === undefined ? true : Boolean(Number(emp.can_self_pick_sites)));
+    setCanSelfPickInput(
+      emp.can_self_pick_sites === undefined ? true : isFlagTrue(emp.can_self_pick_sites),
+    );
     setSalaryModal({ isOpen: true, emp, isApproveMode: true });
     loadSalaryHistory(emp.id);
   };
 
-  const handleUpdateSalary = (emp) => {
+  const handleUpdateSalary = (emp: LegacyEmployee): void => {
     setSalaryInput(emp.daily_salary || '');
     setSalaryEffectiveFrom(toIstDate(new Date()));
     setSalaryReason('Daily rate update');
     setSiteInput(emp.site_id ? String(emp.site_id) : '');
     setDesignationInput(emp.designation || '');
-    setCanSelfPickInput(emp.can_self_pick_sites === undefined ? true : Boolean(Number(emp.can_self_pick_sites)));
+    setCanSelfPickInput(
+      emp.can_self_pick_sites === undefined ? true : isFlagTrue(emp.can_self_pick_sites),
+    );
     setSalaryModal({ isOpen: true, emp, isApproveMode: false });
     loadSalaryHistory(emp.id);
   };
 
-  const handleSaveSalary = async (e) => {
+  const handleSaveSalary = async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault();
     const { emp, isApproveMode } = salaryModal;
+    if (!emp) return;
+
     let dailyPaise = 0;
     try {
       dailyPaise = paiseFromRupeesString(String(salaryInput || '0'));
@@ -351,23 +435,41 @@ const EmployeeManagement = () => {
           ...emp,
           daily_salary: `${rupeesWhole}.${paisePart}`,
           site_id: siteInput || null,
+          ...(isApproveMode ? { status: 'ACTIVE' } : {}),
         };
-        if (isApproveMode) payload.status = 'ACTIVE';
         await api.put(`/admin/employees/${emp.id}`, payload);
       }
 
       toast.success(
-        isApproveMode ? 'Employee approved with effective salary & eligibility recorded' : 'Assignments & salary updated'
+        isApproveMode
+          ? 'Employee approved with effective salary & eligibility recorded'
+          : 'Assignments & salary updated',
       );
       setSalaryModal({ isOpen: false, emp: null, isApproveMode: false });
       fetchData();
     } catch (error) {
-      const msg = error?.response?.data?.error?.message || error?.response?.data?.error || 'Failed to save salary rate';
-      toast.error(msg);
+      toast.error(extractApiError(error, 'Failed to save salary rate'));
     }
   };
 
-  const openSalaryReport = (emp) => {
+  const fetchSalaryReport = async (empId: number, month: number, year: number): Promise<void> => {
+    try {
+      const ym = `${year}-${month.toString().padStart(2, '0')}`;
+      const res = await v1Api.get<SalaryReportResponse>(`/employees/${empId}/salary`, {
+        params: { month: ym },
+      });
+      setSalaryReportModal((prev) => ({
+        ...prev,
+        data: res.data,
+        loading: false,
+      }));
+    } catch {
+      toast.error('Failed to load salary report');
+      setSalaryReportModal((prev) => ({ ...prev, loading: false }));
+    }
+  };
+
+  const openSalaryReport = (emp: LegacyEmployee): void => {
     const m = new Date().getMonth() + 1;
     const y = new Date().getFullYear();
     setSalaryReportModal({
@@ -381,22 +483,7 @@ const EmployeeManagement = () => {
     fetchSalaryReport(emp.id, m, y);
   };
 
-  const fetchSalaryReport = async (empId, month, year) => {
-    try {
-      const ym = `${year}-${month.toString().padStart(2, '0')}`;
-      const res = await v1Api.get(`/employees/${empId}/salary`, { params: { month: ym } });
-      setSalaryReportModal((prev) => ({
-        ...prev,
-        data: res.data,
-        loading: false,
-      }));
-    } catch {
-      toast.error('Failed to load salary report');
-      setSalaryReportModal((prev) => ({ ...prev, loading: false }));
-    }
-  };
-
-  const changeReportMonth = (direction) => {
+  const changeReportMonth = (direction: 'prev' | 'next'): void => {
     setSalaryReportModal((prev) => {
       let m = prev.month;
       let y = prev.year;
@@ -413,13 +500,15 @@ const EmployeeManagement = () => {
           y += 1;
         }
       }
-      fetchSalaryReport(prev.emp.id, m, y);
+      if (prev.emp) {
+        fetchSalaryReport(prev.emp.id, m, y);
+      }
       return { ...prev, month: m, year: y, loading: true };
     });
   };
 
-  const openNew = () => {
-    const autoEmpId = 'EMP' + Math.floor(10000 + Math.random() * 90000);
+  const openNew = (): void => {
+    const autoEmpId = `EMP${Math.floor(10000 + Math.random() * 90000)}`;
     setFormData({
       emp_id: autoEmpId,
       first_name: '',
@@ -440,32 +529,41 @@ const EmployeeManagement = () => {
     setIsFormOpen(true);
   };
 
-  const openEdit = (emp) => {
-    const [firstName, ...rest] = (emp.name || '').split(' ');
+  const openEdit = (emp: LegacyEmployee): void => {
+    const [firstName = '', ...rest] = (emp.name || '').split(' ');
     const lastName = rest.join(' ');
     setFormData({
-      ...emp,
+      emp_id: emp.emp_id,
       first_name: firstName,
       last_name: lastName,
+      email: emp.email || '',
+      daily_salary: emp.daily_salary || '',
       site_id: emp.site_id ? String(emp.site_id) : '',
+      team_id: emp.team_id ? String(emp.team_id) : '',
+      photo: emp.photo || '',
+      status: emp.status || 'ACTIVE',
+      state: emp.state || '',
     });
     setNewSiteData({ name: '', code: '', address: '', state: '', status: 'ACTIVE' });
     setSelectedEmp(emp);
     setIsFormOpen(true);
   };
 
-  const handlePhotoChange = (e) => {
-    const file = e.target.files[0];
+  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>): void => {
+    const file = e.target.files?.[0];
     if (file) {
       const reader = new FileReader();
       reader.onloadend = () => {
-        setFormData({ ...formData, photo: reader.result });
+        if (typeof reader.result === 'string') {
+          const resultStr = reader.result;
+          setFormData((prev) => ({ ...prev, photo: resultStr }));
+        }
       };
       reader.readAsDataURL(file);
     }
   };
 
-  const openFace = (emp) => {
+  const openFace = (emp: LegacyEmployee): void => {
     setSelectedEmp(emp);
     setIsFaceOpen(true);
   };
@@ -473,10 +571,10 @@ const EmployeeManagement = () => {
   const totalPages = Math.ceil(filteredEmployees.length / ITEMS_PER_PAGE);
   const paginatedEmployees = filteredEmployees.slice(
     (currentPage - 1) * ITEMS_PER_PAGE,
-    currentPage * ITEMS_PER_PAGE
+    currentPage * ITEMS_PER_PAGE,
   );
   const pageNumbers = Array.from({ length: totalPages }, (_, i) => i + 1).filter(
-    (page) => page === 1 || page === totalPages || Math.abs(page - currentPage) <= 1
+    (page) => page === 1 || page === totalPages || Math.abs(page - currentPage) <= 1,
   );
 
   if (loading) return <LoadingView label="Loading employees..." />;
@@ -579,165 +677,166 @@ const EmployeeManagement = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-200/60 dark:divide-white/8">
-                  {paginatedEmployees.map((emp) => (
-                    <tr
-                      key={emp.id}
-                      className={`hover:bg-zinc-50/70 dark:hover:bg-white/[0.03] transition-colors ${
-                        selectedIds.includes(emp.id) ? 'bg-[#3E0F8D]/5 dark:bg-[#9564DD]/10' : ''
-                      }`}
-                    >
-                      <td className="py-3 px-3 md:px-4">
-                        <CheckboxInput
-                          label={`Select ${emp.name}`}
-                          isLabelHidden
-                          size="sm"
-                          value={selectedIds.includes(emp.id)}
-                          onChange={() => handleSelect(emp.id)}
-                        />
-                      </td>
-                      <td className="py-3 px-3 font-mono text-xs text-zinc-500 dark:text-zinc-400 hidden sm:table-cell">
-                        {emp.emp_id}
-                      </td>
-                      <td className="py-3 px-3">
-                        {emp.photo ? (
-                          <button
-                            onClick={() =>
-                              setViewingPhoto(
-                                `${api.defaults.baseURL.replace(/\/api$/, '')}/uploads/employees/${emp.photo}`
-                              )
-                            }
-                            className="focus:outline-none hover:opacity-80 transition-opacity rounded-lg overflow-hidden block border border-zinc-200 dark:border-white/10"
-                            title="View enlarged photo"
-                          >
-                            <img
-                              src={`${api.defaults.baseURL.replace(/\/api$/, '')}/uploads/employees/${emp.photo}`}
-                              alt="Profile"
-                              className="w-9 h-11 md:w-11 md:h-14 object-cover"
-                            />
-                          </button>
-                        ) : (
-                          <div className="w-9 h-11 md:w-11 md:h-14 rounded-lg bg-zinc-100 dark:bg-white/5 flex items-center justify-center text-zinc-400 border border-zinc-200 dark:border-white/10">
-                            <Camera className="w-4 h-4 md:w-5 md:h-5" />
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-3 px-3 font-semibold text-xs md:text-sm text-zinc-950 dark:text-zinc-50 truncate max-w-[90px] md:max-w-[160px]">
-                        {emp.name}
-                      </td>
-                      <td className="py-3 px-3 text-xs md:text-sm text-zinc-600 dark:text-zinc-400 hidden lg:table-cell">
-                        {emp.email || '-'}
-                      </td>
-                      <td className="py-3 px-3 text-xs">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-mono text-zinc-700 dark:text-zinc-300 truncate max-w-[80px] md:max-w-none">
-                            {emp.site_id ? (
-                              sites.find((s) => s.id === emp.site_id)?.code || 'Unknown'
-                            ) : (
-                              <span className="text-zinc-400 italic">None</span>
-                            )}
-                          </span>
-                          <IconButton
-                            variant="ghost"
+                  {paginatedEmployees.map((emp) => {
+                    const empActiveFlag = isFlagTrue(emp.is_active);
+                    return (
+                      <tr
+                        key={emp.id}
+                        className={`hover:bg-zinc-50/70 dark:hover:bg-white/[0.03] transition-colors ${
+                          selectedIds.includes(emp.id) ? 'bg-[#3E0F8D]/5 dark:bg-[#9564DD]/10' : ''
+                        }`}
+                      >
+                        <td className="py-3 px-3 md:px-4">
+                          <CheckboxInput
+                            label={`Select ${emp.name}`}
+                            isLabelHidden
                             size="sm"
-                            label="Edit assignments"
-                            tooltip="Quick Edit Assignments"
-                            icon={<Edit2 className="w-3.5 h-3.5" />}
-                            onClick={() => handleUpdateSalary(emp)}
+                            value={selectedIds.includes(emp.id)}
+                            onChange={() => handleSelect(emp.id)}
                           />
-                        </div>
-                      </td>
-                      <td className="py-3 px-3 text-xs md:text-sm font-mono hidden xl:table-cell text-zinc-800 dark:text-zinc-200">
-                        <div className="flex items-center gap-1.5">
-                          <span>₹{emp.daily_salary}</span>
-                          <IconButton
-                            variant="ghost"
-                            size="sm"
-                            label="Edit salary"
-                            tooltip="Quick Edit Assignments"
-                            icon={<Edit2 className="w-3.5 h-3.5" />}
-                            onClick={() => handleUpdateSalary(emp)}
-                          />
-                        </div>
-                      </td>
-                      <td className="py-3 px-3">
-                        <div className="flex items-center gap-2">
-                          {emp.status === 'PENDING' ? (
-                            <StatusBadge status="PENDING" />
+                        </td>
+                        <td className="py-3 px-3 font-mono text-xs text-zinc-500 dark:text-zinc-400 hidden sm:table-cell">
+                          {emp.emp_id}
+                        </td>
+                        <td className="py-3 px-3">
+                          {emp.photo ? (
+                            <button
+                              onClick={() =>
+                                setViewingPhoto(`${apiRootBase}/uploads/employees/${emp.photo}`)
+                              }
+                              className="focus:outline-none hover:opacity-80 transition-opacity rounded-lg overflow-hidden block border border-zinc-200 dark:border-white/10"
+                              title="View enlarged photo"
+                            >
+                              <img
+                                src={`${apiRootBase}/uploads/employees/${emp.photo}`}
+                                alt="Profile"
+                                className="w-9 h-11 md:w-11 md:h-14 object-cover"
+                              />
+                            </button>
                           ) : (
-                            <Switch
-                              label={`Toggle ${emp.name} active status`}
-                              isLabelHidden
-                              value={emp.status === 'ACTIVE'}
-                              onChange={() => handleEmployeeStatusToggle(emp)}
-                            />
+                            <div className="w-9 h-11 md:w-11 md:h-14 rounded-lg bg-zinc-100 dark:bg-white/5 flex items-center justify-center text-zinc-400 border border-zinc-200 dark:border-white/10">
+                              <Camera className="w-4 h-4 md:w-5 md:h-5" />
+                            </div>
                           )}
-                          {emp.is_active == 0 && <Badge variant="red" label="BLOCKED" />}
-                        </div>
-                      </td>
-                      <td className="py-3 px-3 text-right">
-                        <div className="flex items-center justify-end gap-1 flex-wrap">
-                          {emp.status === 'PENDING' && (
-                            <IconButton
-                              variant="secondary"
-                              size="sm"
-                              label="Approve employee"
-                              tooltip="Approve"
-                              icon={<CheckCircle className="w-4 h-4 text-emerald-500" />}
-                              onClick={() => handleApprove(emp)}
-                            />
-                          )}
-                          <IconButton
-                            variant="ghost"
-                            size="sm"
-                            label="Edit profile"
-                            tooltip="Edit Profile"
-                            icon={<UserCog className="w-4 h-4" />}
-                            onClick={() => openEdit(emp)}
-                          />
-                          <IconButton
-                            variant="ghost"
-                            size="sm"
-                            label="Salary report"
-                            tooltip="Salary Report"
-                            icon={<Banknote className="w-4 h-4" />}
-                            onClick={() => openSalaryReport(emp)}
-                          />
-                          <IconButton
-                            variant="ghost"
-                            size="sm"
-                            label="Upload photo"
-                            tooltip="Upload Photo"
-                            icon={<ImagePlus className="w-4 h-4" />}
-                            onClick={() => openFace(emp)}
-                          />
-                          {isSuperAdmin && (
+                        </td>
+                        <td className="py-3 px-3 font-semibold text-xs md:text-sm text-zinc-950 dark:text-zinc-50 truncate max-w-[90px] md:max-w-[160px]">
+                          {emp.name}
+                        </td>
+                        <td className="py-3 px-3 text-xs md:text-sm text-zinc-600 dark:text-zinc-400 hidden lg:table-cell">
+                          {emp.email || '-'}
+                        </td>
+                        <td className="py-3 px-3 text-xs">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono text-zinc-700 dark:text-zinc-300 truncate max-w-[80px] md:max-w-none">
+                              {emp.site_id ? (
+                                sites.find((s) => String(s.id) === String(emp.site_id))?.code || 'Unknown'
+                              ) : (
+                                <span className="text-zinc-400 italic">None</span>
+                              )}
+                            </span>
                             <IconButton
                               variant="ghost"
                               size="sm"
-                              label={emp.is_active == 1 ? 'Block employee' : 'Unblock employee'}
-                              tooltip={emp.is_active == 1 ? 'Block Employee' : 'Unblock Employee'}
-                              icon={
-                                emp.is_active == 1 ? (
-                                  <ShieldOff className="w-4 h-4 text-red-500" />
-                                ) : (
-                                  <Shield className="w-4 h-4 text-emerald-500" />
-                                )
-                              }
-                              onClick={() => handleToggleStatus(emp)}
+                              label="Edit assignments"
+                              tooltip="Quick Edit Assignments"
+                              icon={<Edit2 className="w-3.5 h-3.5" />}
+                              onClick={() => handleUpdateSalary(emp)}
                             />
-                          )}
-                          <IconButton
-                            variant="destructive"
-                            size="sm"
-                            label="Delete employee"
-                            tooltip="Delete"
-                            icon={<Trash2 className="w-4 h-4" />}
-                            onClick={() => handleDelete(emp.id)}
-                          />
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 text-xs md:text-sm font-mono hidden xl:table-cell text-zinc-800 dark:text-zinc-200">
+                          <div className="flex items-center gap-1.5">
+                            <span>₹{emp.daily_salary}</span>
+                            <IconButton
+                              variant="ghost"
+                              size="sm"
+                              label="Edit salary"
+                              tooltip="Quick Edit Assignments"
+                              icon={<Edit2 className="w-3.5 h-3.5" />}
+                              onClick={() => handleUpdateSalary(emp)}
+                            />
+                          </div>
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="flex items-center gap-2">
+                            {emp.status === 'PENDING' ? (
+                              <StatusBadge status="PENDING" />
+                            ) : (
+                              <Switch
+                                label={`Toggle ${emp.name} active status`}
+                                isLabelHidden
+                                value={emp.status === 'ACTIVE'}
+                                onChange={() => handleEmployeeStatusToggle(emp)}
+                              />
+                            )}
+                            {!empActiveFlag && <Badge variant="red" label="BLOCKED" />}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 text-right">
+                          <div className="flex items-center justify-end gap-1 flex-wrap">
+                            {emp.status === 'PENDING' && (
+                              <IconButton
+                                variant="secondary"
+                                size="sm"
+                                label="Approve employee"
+                                tooltip="Approve"
+                                icon={<CheckCircle className="w-4 h-4 text-emerald-500" />}
+                                onClick={() => handleApprove(emp)}
+                              />
+                            )}
+                            <IconButton
+                              variant="ghost"
+                              size="sm"
+                              label="Edit profile"
+                              tooltip="Edit Profile"
+                              icon={<UserCog className="w-4 h-4" />}
+                              onClick={() => openEdit(emp)}
+                            />
+                            <IconButton
+                              variant="ghost"
+                              size="sm"
+                              label="Salary report"
+                              tooltip="Salary Report"
+                              icon={<Banknote className="w-4 h-4" />}
+                              onClick={() => openSalaryReport(emp)}
+                            />
+                            <IconButton
+                              variant="ghost"
+                              size="sm"
+                              label="Upload photo"
+                              tooltip="Upload Photo"
+                              icon={<ImagePlus className="w-4 h-4" />}
+                              onClick={() => openFace(emp)}
+                            />
+                            {isSuperAdmin && (
+                              <IconButton
+                                variant="ghost"
+                                size="sm"
+                                label={empActiveFlag ? 'Block employee' : 'Unblock employee'}
+                                tooltip={empActiveFlag ? 'Block Employee' : 'Unblock Employee'}
+                                icon={
+                                  empActiveFlag ? (
+                                    <ShieldOff className="w-4 h-4 text-red-500" />
+                                  ) : (
+                                    <Shield className="w-4 h-4 text-emerald-500" />
+                                  )
+                                }
+                                onClick={() => handleToggleStatus(emp)}
+                              />
+                            )}
+                            <IconButton
+                              variant="destructive"
+                              size="sm"
+                              label="Delete employee"
+                              tooltip="Delete"
+                              icon={<Trash2 className="w-4 h-4" />}
+                              onClick={() => handleDelete(emp.id)}
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             )}
@@ -782,7 +881,6 @@ const EmployeeManagement = () => {
         </div>
       </div>
 
-      {/* Add / Edit Employee Dialog */}
       <AppModal
         isOpen={isFormOpen}
         onClose={() => setIsFormOpen(false)}
@@ -976,7 +1074,7 @@ const EmployeeManagement = () => {
                   src={
                     formData.photo.startsWith('data:image')
                       ? formData.photo
-                      : `${api.defaults.baseURL.replace(/\/api$/, '')}/uploads/employees/${formData.photo}`
+                      : `${apiRootBase}/uploads/employees/${formData.photo}`
                   }
                   alt="Preview"
                   className="w-16 h-20 object-cover border border-zinc-200 dark:border-white/10 rounded-lg"
@@ -998,7 +1096,6 @@ const EmployeeManagement = () => {
         />
       )}
 
-      {/* Assignments / Approve Dialog */}
       <AppModal
         isOpen={salaryModal.isOpen}
         onClose={() => setSalaryModal({ isOpen: false, emp: null, isApproveMode: false })}
@@ -1116,7 +1213,6 @@ const EmployeeManagement = () => {
         </form>
       </AppModal>
 
-      {/* Enlarged Photo Dialog */}
       <AppModal
         isOpen={!!viewingPhoto}
         onClose={() => setViewingPhoto(null)}
@@ -1135,10 +1231,9 @@ const EmployeeManagement = () => {
         )}
       </AppModal>
 
-      {/* Individual Salary Report Dialog */}
       <AppModal
         isOpen={salaryReportModal.isOpen}
-        onClose={() => setSalaryReportModal({ isOpen: false, emp: null, data: null })}
+        onClose={() => setSalaryReportModal((prev) => ({ ...prev, isOpen: false, emp: null, data: null }))}
         title={`Salary Report: ${salaryReportModal.emp?.name || ''}`}
         width={680}
         purpose="info"
@@ -1156,7 +1251,7 @@ const EmployeeManagement = () => {
               <span className="font-display font-semibold text-sm text-zinc-900 dark:text-zinc-100 min-w-[130px] text-center">
                 {new Date(salaryReportModal.year, salaryReportModal.month - 1).toLocaleString(
                   'default',
-                  { month: 'long', year: 'numeric' }
+                  { month: 'long', year: 'numeric' },
                 )}
               </span>
               <IconButton
@@ -1169,7 +1264,7 @@ const EmployeeManagement = () => {
             </div>
             <div className="flex items-center gap-2">
               {salaryReportModal.data?.holiday_state_code && (
-                <Badge variant="neutral" size="sm" label={salaryReportModal.data.holiday_state_code} />
+                <Badge variant="neutral" label={salaryReportModal.data.holiday_state_code} />
               )}
               {salaryReportModal.data && (
                 <StatusBadge
@@ -1253,7 +1348,7 @@ const EmployeeManagement = () => {
                   </thead>
                   <tbody className="divide-y divide-zinc-200/60 dark:divide-white/8">
                     {(salaryReportModal.data.days || []).length > 0 ? (
-                      salaryReportModal.data.days.map((d) => (
+                      (salaryReportModal.data.days || []).map((d) => (
                         <tr key={d.date} className="hover:bg-zinc-50/70 dark:hover:bg-white/[0.03]">
                           <td className="px-4 py-2 text-xs font-medium text-zinc-800 dark:text-zinc-200">
                             {d.date} ({d.day_of_week})
@@ -1270,7 +1365,7 @@ const EmployeeManagement = () => {
                     ) : (
                       <tr>
                         <td
-                          colSpan="3"
+                          colSpan={3}
                           className="px-5 py-8 text-center text-sm text-zinc-400 italic"
                         >
                           No payable days in this period.
