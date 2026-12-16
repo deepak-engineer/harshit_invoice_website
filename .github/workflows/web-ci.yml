@@ -7,12 +7,16 @@ on:
       - 'web/**'
       - 'packages/shared/**'
       - 'docs/openapi.yaml'
+      - 'package.json'
+      - 'package-lock.json'
       - '.github/workflows/web-ci.yml'
   pull_request:
     paths:
       - 'web/**'
       - 'packages/shared/**'
       - 'docs/openapi.yaml'
+      - 'package.json'
+      - 'package-lock.json'
       - '.github/workflows/web-ci.yml'
 
 jobs:
@@ -38,10 +42,12 @@ jobs:
           npm --workspace=@crons/shared run typecheck
           npm --workspace=@crons/shared run test
 
-      - name: Lint, Guardrails & Build Web Portal
+      - name: Typecheck, Lint, Test, Guardrails & Build Web Portal
         working-directory: web
         run: |
+          npm run typecheck
           npm run lint
+          npm run test
           if grep -rnE "FileReader|accept=\"image|receipt_photo|react-webcam|ShootingStars|bg-arch-grid" src/pages/employee/; then
             echo "ERROR: Forbidden legacy upload or decoration found in employee portal."
             exit 1

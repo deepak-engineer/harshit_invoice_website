@@ -56,10 +56,11 @@ jobs:
           php-version: '8.2'
           extensions: mbstring, xml, ctype, iconv, intl, pdo_sqlite, dom, filter, gd, json, libxml, SimpleXML, xmlreader, xmlwriter, zip, zlib
 
-      - name: Install Composer Dev & Run PHPUnit
+      - name: Install Composer Dev, Run PHPUnit & PHPStan
         run: |
           (cd backend && php composer.phar install --no-interaction --prefer-dist)
           php backend/vendor/bin/phpunit -c backend/phpunit.xml
+          php backend/vendor/bin/phpstan analyse -c backend/phpstan.neon --no-progress --memory-limit=512M
 
       - name: Setup Node.js 24 & Test Shared + Web Build
         uses: actions/setup-node@v4
@@ -69,7 +70,9 @@ jobs:
           npm ci --ignore-scripts --no-fund
           npm --workspace=@crons/shared run typecheck
           npm --workspace=@crons/shared run test
+          npm --workspace=web run typecheck
           npm --workspace=web run lint
+          npm --workspace=web run test
           npm --workspace=web run build
 
   deploy-backend:

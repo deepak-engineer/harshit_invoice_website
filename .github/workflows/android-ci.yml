@@ -7,12 +7,16 @@ on:
       - 'app/**'
       - 'packages/shared/**'
       - 'docs/openapi.yaml'
+      - 'package.json'
+      - 'package-lock.json'
       - '.github/workflows/android-ci.yml'
   pull_request:
     paths:
       - 'app/**'
       - 'packages/shared/**'
       - 'docs/openapi.yaml'
+      - 'package.json'
+      - 'package-lock.json'
       - '.github/workflows/android-ci.yml'
 
 jobs:
@@ -40,10 +44,11 @@ jobs:
           npm --workspace=@crons/shared run typecheck
           npm --workspace=@crons/shared run test
 
-      - name: Typecheck, Export & Prebuild Expo App
+      - name: Typecheck, Lint, Export & Prebuild Expo App
         working-directory: app
         run: |
           npm run typecheck
+          npm run lint
           npx expo export --platform android --output-dir dist
           npx expo prebuild --platform android --no-install
           grep -q 'android:allowBackup="false"' android/app/src/main/AndroidManifest.xml

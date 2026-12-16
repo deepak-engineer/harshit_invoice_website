@@ -1,4 +1,4 @@
-name: Backend CI (PHPUnit & MariaDB Migrations)
+name: Backend CI (Composer, PHPUnit, PHPStan, Gitleaks & Migrations)
 
 on:
   push:
@@ -6,16 +6,18 @@ on:
     paths:
       - 'backend/**'
       - 'docs/openapi.yaml'
+      - '.gitleaks.toml'
       - '.github/workflows/backend-ci.yml'
   pull_request:
     paths:
       - 'backend/**'
       - 'docs/openapi.yaml'
+      - '.gitleaks.toml'
       - '.github/workflows/backend-ci.yml'
 
 jobs:
   backend-test:
-    name: PHP 8.2 Lint, PHPUnit & Migration Idempotency
+    name: PHP 8.2 Lint, PHPUnit, PHPStan Level 8, Gitleaks & Migrations
     runs-on: ubuntu-latest
     services:
       mariadb:
@@ -52,6 +54,15 @@ jobs:
 
       - name: Run Full PHPUnit Suite (Contracts, Payroll, Geofence, IDOR Matrix)
         run: php backend/vendor/bin/phpunit -c backend/phpunit.xml --testdox
+
+      - name: Run PHPStan Level 8 Static Analysis
+        run: php backend/vendor/bin/phpstan analyse -c backend/phpstan.neon --no-progress --memory-limit=512M
+
+      - name: Secret Scan (Gitleaks on backend)
+        run: |
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.24.2/gitleaks_8.24.2_linux_x64.tar.gz -o /tmp/gitleaks.tar.gz
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          /tmp/gitleaks dir backend --config .gitleaks.toml --no-banner
 
       - name: Verify MariaDB 10.4 Migrations Idempotency (Run Twice)
         env:
