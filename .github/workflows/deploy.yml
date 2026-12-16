@@ -8,6 +8,7 @@ on:
       - 'web/**'
       - 'packages/shared/**'
       - '.github/workflows/deploy.yml'
+      - '.github/actions/**'
   workflow_dispatch:
 
 concurrency:
@@ -39,12 +40,12 @@ jobs:
             exit 0
           fi
           CHANGED="$(git diff --name-only HEAD~1 HEAD 2>/dev/null || echo "")"
-          if echo "$CHANGED" | grep -qE '^(backend/|\.github/workflows/deploy\.yml)'; then
+          if echo "$CHANGED" | grep -qE '^(backend/|\.github/workflows/deploy\.yml|\.github/actions/)'; then
             echo "backend=true" >> "$GITHUB_OUTPUT"
           else
             echo "backend=false" >> "$GITHUB_OUTPUT"
           fi
-          if echo "$CHANGED" | grep -qE '^(web/|packages/shared/|\.github/workflows/deploy\.yml)'; then
+          if echo "$CHANGED" | grep -qE '^(web/|packages/shared/|\.github/workflows/deploy\.yml|\.github/actions/)'; then
             echo "web=true" >> "$GITHUB_OUTPUT"
           else
             echo "web=false" >> "$GITHUB_OUTPUT"
@@ -106,7 +107,7 @@ jobs:
           rm -rf deploy_backend/invoice_backend/.env deploy_backend/invoice_backend/error.log deploy_backend/invoice_backend/vendor
 
           LOCK_HASH="$(sha256sum backend/composer.lock | awk '{print $1}')"
-          REMOTE_HASH="$(curl -fsS --max-time 8 https://invoice.crons.online/invoice_backend/vendor_version.txt 2>/dev/null || echo "")"
+          REMOTE_HASH="$(curl -ksS --max-time 8 https://invoice.crons.online/invoice_backend/vendor_version.txt 2>/dev/null || echo "")"
           if [[ "$REMOTE_HASH" == "$LOCK_HASH" ]]; then
             echo "NEED_VENDOR=false" >> "$GITHUB_ENV"
           else
@@ -126,31 +127,22 @@ jobs:
           fi
 
       - name: Validate & Sync Backend via FTPS
-        env:
-          FTP_SERVER: ${{ secrets.FTP_SERVER }}
-          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
-          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-        run: |
-          SERVER="$(echo "$FTP_SERVER" | sed -E 's#^ftps?://##; s#^https?://##; s#/.*##; s#:[0-9]+$##')"
-          if [[ -z "$SERVER" || -z "$FTP_USERNAME" || -z "$FTP_PASSWORD" ]]; then
-            echo "ERROR: Missing FTP_SERVER, FTP_USERNAME, or FTP_PASSWORD secrets."
-            exit 1
-          fi
-          sudo apt-get update -qq && sudo apt-get install -y -qq lftp
-          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$SERVER" <<'EOF'
-          set cmd:fail-exit yes
-          set ftp:ssl-allow yes
-          set ftp:passive-mode yes
-          set net:timeout 30
-          mirror -R --parallel=4 --no-perms --exclude-glob ".env*" --exclude-glob "tests/**" ./deploy_backend/backend domains/invoice.crons.online/backend
-          mirror -R --parallel=4 --no-perms --exclude-glob ".env*" --exclude-glob "uploads/**" --exclude-glob "vendor/**" --exclude-glob "src/**" --exclude-glob "tests/**" --exclude-glob "web/**" --exclude-glob "app/**" --exclude-glob "packages/**" --exclude-glob "docs/**" --exclude-glob "scripts/**" ./deploy_backend/invoice_backend domains/invoice.crons.online/public_html/invoice_backend
-          bye
-          EOF
+        id: sync_backend
+        uses: ./.github/actions/sync-ftp
+        with:
+          ftp_server: ${{ secrets.FTP_SERVER }}
+          ftp_username: ${{ secrets.FTP_USERNAME }}
+          ftp_password: ${{ secrets.FTP_PASSWORD }}
+          backend_local_dir: ./deploy_backend/backend
+          public_api_local_dir: ./deploy_backend/invoice_backend
 
       - name: Extract Vendor Dependencies on Server (when lock changed)
         if: env.NEED_VENDOR == 'true'
         run: |
-          curl -fsS --max-time 60 "https://invoice.crons.online/invoice_backend/extract_vendor.php?token=${{ env.DEPLOY_TOKEN }}"
+          SERVER="${{ steps.sync_backend.outputs.clean_ftp_server }}"
+          URL_PATH="/invoice_backend/extract_vendor.php?token=${{ env.DEPLOY_TOKEN }}"
+          curl -ksS --fail --max-time 60 "https://invoice.crons.online${URL_PATH}" 2>/dev/null \
+            || curl -sS --fail --max-time 60 -H "Host: invoice.crons.online" "http://${SERVER}${URL_PATH}"
 
       - name: Run CLI Migrations Over SSH (when SSH secrets configured)
         env:
@@ -191,32 +183,9 @@ jobs:
           cp -a web/dist/. deploy_web/
 
       - name: Sync Web Bundle & Security .htaccess via FTPS
-        env:
-          FTP_SERVER: ${{ secrets.FTP_SERVER }}
-          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
-          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-        run: |
-          SERVER="$(echo "$FTP_SERVER" | sed -E 's#^ftps?://##; s#^https?://##; s#/.*##; s#:[0-9]+$##')"
-          if [[ -z "$SERVER" || -z "$FTP_USERNAME" || -z "$FTP_PASSWORD" ]]; then
-            echo "ERROR: Missing FTP_SERVER, FTP_USERNAME, or FTP_PASSWORD secrets."
-            exit 1
-          fi
-          sudo apt-get update -qq && sudo apt-get install -y -qq lftp
-          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$SERVER" <<'EOF'
-          set cmd:fail-exit yes
-          set ftp:ssl-allow yes
-          set ftp:passive-mode yes
-          set net:timeout 30
-          mirror -R --parallel=5 --no-perms \
-            --exclude-glob "invoice_backend/**" \
-            --exclude-glob "backend/**" \
-            --exclude-glob "web/**" \
-            --exclude-glob "app/**" \
-            --exclude-glob "packages/**" \
-            --exclude-glob "docs/**" \
-            --exclude-glob "scripts/**" \
-            --exclude-glob ".git/**" \
-            --exclude-glob ".github/**" \
-            ./deploy_web domains/invoice.crons.online/public_html
-          bye
-          EOF
+        uses: ./.github/actions/sync-ftp
+        with:
+          ftp_server: ${{ secrets.FTP_SERVER }}
+          ftp_username: ${{ secrets.FTP_USERNAME }}
+          ftp_password: ${{ secrets.FTP_PASSWORD }}
+          web_local_dir: ./deploy_web

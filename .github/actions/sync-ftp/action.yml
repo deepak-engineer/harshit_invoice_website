@@ -1,0 +1,164 @@
+name: 'Hostinger FTPS Sync'
+description: 'Sanitizes FTP_SERVER, tests FTPS/FTP login, detects Hostinger directory layout, and mirrors build artifacts via lftp.'
+
+inputs:
+  ftp_server:
+    description: 'FTP host/IP from GitHub Secrets'
+    required: true
+  ftp_username:
+    description: 'FTP username from GitHub Secrets'
+    required: true
+  ftp_password:
+    description: 'FTP password from GitHub Secrets'
+    required: true
+  backend_local_dir:
+    description: 'Optional local path for outside-webroot backend/ files'
+    required: false
+    default: ''
+  public_api_local_dir:
+    description: 'Optional local path for public_html/invoice_backend/ files'
+    required: false
+    default: ''
+  web_local_dir:
+    description: 'Optional local path for public_html/ web bundle files'
+    required: false
+    default: ''
+
+outputs:
+  clean_ftp_server:
+    description: 'Sanitized FTP hostname/IP'
+    value: ${{ steps.ftp.outputs.clean_server }}
+
+runs:
+  using: 'composite'
+  steps:
+    - id: ftp
+      shell: bash
+      env:
+        FTP_SERVER: ${{ inputs.ftp_server }}
+        FTP_USERNAME: ${{ inputs.ftp_username }}
+        FTP_PASSWORD: ${{ inputs.ftp_password }}
+        BACKEND_LOCAL: ${{ inputs.backend_local_dir }}
+        API_LOCAL: ${{ inputs.public_api_local_dir }}
+        WEB_LOCAL: ${{ inputs.web_local_dir }}
+      run: |
+        set -euo pipefail
+
+        SERVER="$(echo "$FTP_SERVER" | xargs)"
+        SERVER="${SERVER#ftp://}"
+        SERVER="${SERVER#ftps://}"
+        SERVER="${SERVER#http://}"
+        SERVER="${SERVER#https://}"
+        SERVER="${SERVER%%/*}"
+        if [[ "$SERVER" =~ ^([^:]+):([0-9]+)$ ]]; then
+          SERVER="${BASH_REMATCH[1]}"
+        fi
+
+        if [[ -z "$SERVER" || -z "$FTP_USERNAME" || -z "$FTP_PASSWORD" ]]; then
+          echo "::error::Missing FTP_SERVER, FTP_USERNAME, or FTP_PASSWORD GitHub Secrets."
+          exit 1
+        fi
+
+        if ! timeout 10 bash -c "exec 3<>/dev/tcp/${SERVER}/21" 2>/dev/null; then
+          echo "::error::Cannot reach FTP port 21 on configured FTP_SERVER. Check GitHub Secret FTP_SERVER (use Hostinger FTP IP/host)."
+          exit 1
+        fi
+        echo "clean_server=${SERVER}" >> "$GITHUB_OUTPUT"
+
+        USE_SSL="yes"
+        ROOT_LIST=""
+        if ROOT_LIST="$(curl -sS --max-time 20 --ftp-ssl -k --list-only --user "${FTP_USERNAME}:${FTP_PASSWORD}" "ftp://${SERVER}/" 2>/tmp/ftp_err.log)"; then
+          echo "FTPS login and root listing succeeded."
+        else
+          FTPS_ERR="$(cat /tmp/ftp_err.log)"
+          echo "FTPS attempt failed (${FTPS_ERR}); trying plain FTP..."
+          if ROOT_LIST="$(curl -sS --max-time 20 --list-only --user "${FTP_USERNAME}:${FTP_PASSWORD}" "ftp://${SERVER}/" 2>/tmp/ftp_err2.log)"; then
+            USE_SSL="no"
+            echo "Plain FTP login and root listing succeeded."
+          else
+            PLAIN_ERR="$(cat /tmp/ftp_err2.log)"
+            echo "::error::Both FTPS and plain FTP failed. FTPS=[${FTPS_ERR}] FTP=[${PLAIN_ERR}]. Verify FTP_USERNAME and FTP_PASSWORD secrets match Hostinger hPanel."
+            exit 1
+          fi
+        fi
+
+        DOMAIN_BASE=""
+        if echo "$ROOT_LIST" | grep -qx "domains"; then
+          DOM_LIST="$(curl -sS --max-time 15 $( [[ "$USE_SSL" == "yes" ]] && echo "--ftp-ssl -k" ) --list-only --user "${FTP_USERNAME}:${FTP_PASSWORD}" "ftp://${SERVER}/domains/" 2>/dev/null || true)"
+          if echo "$DOM_LIST" | grep -qx "invoice.crons.online"; then
+            DOMAIN_BASE="domains/invoice.crons.online"
+          fi
+        fi
+
+        if [[ -z "$DOMAIN_BASE" ]] && echo "$ROOT_LIST" | grep -qx "public_html"; then
+          DOMAIN_BASE="."
+        fi
+
+        if [[ -z "$DOMAIN_BASE" ]]; then
+          echo "::error::FTP root does not contain 'domains/invoice.crons.online' or 'public_html'. Root entries: $(echo "$ROOT_LIST" | tr '\n' ' '). Configure an FTP account anchored above public_html so backend/ stays outside public_html."
+          exit 1
+        fi
+
+        if [[ "$DOMAIN_BASE" == "." ]]; then
+          REMOTE_BACKEND="backend"
+          REMOTE_WEB="public_html"
+          REMOTE_API="public_html/invoice_backend"
+        else
+          REMOTE_BACKEND="${DOMAIN_BASE}/backend"
+          REMOTE_WEB="${DOMAIN_BASE}/public_html"
+          REMOTE_API="${DOMAIN_BASE}/public_html/invoice_backend"
+        fi
+        echo "Detected Hostinger layout: backend=${REMOTE_BACKEND}, api=${REMOTE_API}, web=${REMOTE_WEB}"
+
+        if ! command -v lftp >/dev/null 2>&1; then
+          sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+        fi
+
+        ESC_USER="${FTP_USERNAME//\\/\\\\}"
+        ESC_USER="${ESC_USER//\"/\\\"}"
+        ESC_PASS="${FTP_PASSWORD//\\/\\\\}"
+        ESC_PASS="${ESC_PASS//\"/\\\"}"
+
+        {
+          printf 'set cmd:fail-exit yes\n'
+          printf 'set net:timeout 30\n'
+          printf 'set net:max-retries 3\n'
+          printf 'set net:reconnect-interval-base 3\n'
+          printf 'set ftp:passive-mode yes\n'
+          printf 'set ssl:verify-certificate no\n'
+          if [[ "$USE_SSL" == "yes" ]]; then
+            printf 'set ftp:ssl-allow yes\n'
+            printf 'set ftp:ssl-force yes\n'
+            printf 'set ftp:ssl-protect-data yes\n'
+          else
+            printf 'set ftp:ssl-allow no\n'
+          fi
+          printf 'open -p 21 "%s"\n' "$SERVER"
+          printf 'user "%s" "%s"\n' "$ESC_USER" "$ESC_PASS"
+
+          if [[ -n "$BACKEND_LOCAL" ]]; then
+            printf 'set cmd:fail-exit no\n'
+            printf 'mkdir -p "%s"\n' "$REMOTE_BACKEND"
+            printf 'set cmd:fail-exit yes\n'
+            printf 'mirror -R --parallel=4 --no-perms --exclude-glob ".env*" --exclude-glob "tests/**" "%s" "%s"\n' "$BACKEND_LOCAL" "$REMOTE_BACKEND"
+          fi
+
+          if [[ -n "$API_LOCAL" ]]; then
+            printf 'set cmd:fail-exit no\n'
+            printf 'mkdir -p "%s"\n' "$REMOTE_API"
+            printf 'set cmd:fail-exit yes\n'
+            printf 'mirror -R --parallel=4 --no-perms --exclude-glob ".env*" --exclude-glob "uploads/**" --exclude-glob "vendor/**" --exclude-glob "src/**" --exclude-glob "tests/**" --exclude-glob "web/**" --exclude-glob "app/**" --exclude-glob "packages/**" --exclude-glob "docs/**" --exclude-glob "scripts/**" "%s" "%s"\n' "$API_LOCAL" "$REMOTE_API"
+          fi
+
+          if [[ -n "$WEB_LOCAL" ]]; then
+            printf 'set cmd:fail-exit no\n'
+            printf 'mkdir -p "%s"\n' "$REMOTE_WEB"
+            printf 'set cmd:fail-exit yes\n'
+            printf 'mirror -R --parallel=5 --no-perms --exclude-glob "invoice_backend/**" --exclude-glob "backend/**" --exclude-glob "web/**" --exclude-glob "app/**" --exclude-glob "packages/**" --exclude-glob "docs/**" --exclude-glob "scripts/**" --exclude-glob ".git/**" --exclude-glob ".github/**" "%s" "%s"\n' "$WEB_LOCAL" "$REMOTE_WEB"
+          fi
+
+          printf 'bye\n'
+        } > /tmp/sync.lftp
+
+        lftp -f /tmp/sync.lftp
+        rm -f /tmp/sync.lftp /tmp/ftp_err.log /tmp/ftp_err2.log
