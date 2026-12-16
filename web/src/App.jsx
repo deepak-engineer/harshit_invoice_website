@@ -3,7 +3,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate, Outlet, Link } from '
 import { Toaster } from 'react-hot-toast';
 import { LinkProvider } from '@astryxdesign/core/Link';
 import { Spinner } from '@astryxdesign/core/Spinner';
-import { useAppTheme } from './context/ThemeProvider.jsx';
+import { useAppTheme } from './context/ThemeContext';
 import Layout from './components/Layout';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';

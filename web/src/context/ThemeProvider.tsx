@@ -1,18 +1,14 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Theme } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';
+import { ThemeContext, type ThemeMode } from './ThemeContext';
 
-const ThemeContext = createContext({
-  theme: 'light',
-  isDarkMode: false,
-  setTheme: () => {},
-  toggleTheme: () => {},
-});
+export interface ThemeProviderProps {
+  children: React.ReactNode;
+}
 
-export const useAppTheme = () => useContext(ThemeContext);
-
-export const ThemeProvider = ({ children }) => {
-  const [theme, setTheme] = useState(() => {
+export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
+  const [theme, setTheme] = useState<ThemeMode>(() => {
     try {
       const saved = localStorage.getItem('theme');
       if (saved === 'dark' || saved === 'light') return saved;
@@ -36,7 +32,7 @@ export const ThemeProvider = ({ children }) => {
     }
   }, [theme]);
 
-  const toggleTheme = () => {
+  const toggleTheme = (): void => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   };
 

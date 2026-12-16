@@ -3,14 +3,59 @@ import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { EmptyState } from './EmptyState';
 import { SkeletonTable } from './Skeleton';
 
+export type RowKeyValue = string | number;
+
+export interface DataTableColumn<TRow> {
+  key: string;
+  header: React.ReactNode;
+  headerClass?: string;
+  cellClass?: string;
+  render?: (row: TRow) => React.ReactNode;
+}
+
+export interface DataTableProps<TRow extends object> {
+  caption?: string;
+  columns: ReadonlyArray<DataTableColumn<TRow>>;
+  rows: ReadonlyArray<TRow>;
+  rowKey?: (row: TRow) => RowKeyValue;
+  selectedIds?: ReadonlyArray<RowKeyValue>;
+  onToggleRow?: (id: RowKeyValue, checked: boolean) => void;
+  onToggleAll?: (checked: boolean, ids: RowKeyValue[]) => void;
+  selectable?: boolean;
+  loading?: boolean;
+  emptyTitle?: string;
+  emptyDescription?: string;
+  emptyIcon?: React.ReactNode;
+  onRowClick?: (row: TRow) => void;
+}
+
+function defaultRowKey(row: object): RowKeyValue {
+  const idPair = Object.entries(row).find(([k]) => k === 'id');
+  const val: unknown = idPair?.[1];
+  if (typeof val === 'number' || typeof val === 'string') {
+    return val;
+  }
+  return JSON.stringify(row);
+}
+
+function readCellField(row: object, key: string): React.ReactNode {
+  const match = Object.entries(row).find(([k]) => k === key);
+  const value: unknown = match?.[1];
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+  return '';
+}
+
 /**
  * Reusable accessible semantic DataTable with optional keyboard-operable bulk row selection.
  */
-export const DataTable = ({
+export function DataTable<TRow extends object>({
   caption,
   columns,
   rows,
-  rowKey = (row) => row.id,
+  rowKey = defaultRowKey,
   selectedIds = [],
   onToggleRow,
   onToggleAll,
@@ -20,7 +65,7 @@ export const DataTable = ({
   emptyDescription = 'Try adjusting your search or filter criteria.',
   emptyIcon,
   onRowClick,
-}) => {
+}: DataTableProps<TRow>): React.JSX.Element {
   if (loading) {
     return <SkeletonTable rows={5} columns={Math.max(4, columns.length)} />;
   }
@@ -92,7 +137,7 @@ export const DataTable = ({
                       key={col.key}
                       className={`px-4 py-3 text-sm text-zinc-800 dark:text-zinc-200 align-middle ${col.cellClass || ''}`}
                     >
-                      {col.render ? col.render(row) : row[col.key]}
+                      {col.render ? col.render(row) : readCellField(row, col.key)}
                     </td>
                   ))}
                 </tr>
@@ -103,6 +148,6 @@ export const DataTable = ({
       </div>
     </div>
   );
-};
+}
 
 export default DataTable;

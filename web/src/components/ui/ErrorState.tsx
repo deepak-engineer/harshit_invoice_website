@@ -2,10 +2,16 @@ import React from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { Button } from '@astryxdesign/core/Button';
 
+export interface ErrorStateProps {
+  title?: string;
+  message?: string;
+  onRetry?: () => void;
+}
+
 /**
  * Shared accessible error-state container announcing failure clearly with Retry control.
  */
-export const ErrorState = ({
+export const ErrorState: React.FC<ErrorStateProps> = ({
   title = 'Unable to load data',
   message = 'A network or server error occurred while fetching this section.',
   onRetry,

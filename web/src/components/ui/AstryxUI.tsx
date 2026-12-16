@@ -1,10 +1,11 @@
 import React from 'react';
-import { Card } from '@astryxdesign/core/Card';
+import { Card, type CardProps } from '@astryxdesign/core/Card';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import { Dialog, DialogHeader, type DialogProps } from '@astryxdesign/core/Dialog';
 import { Layout as AstryxLayout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
 import { Spinner } from '@astryxdesign/core/Spinner';
+import type { LucideIcon } from 'lucide-react';
 
 export { StatusBadge } from './StatusBadge';
 export { StatCard } from './StatCard';
@@ -16,10 +17,24 @@ export { FilterBar } from './FilterBar';
 export { BulkActionBar } from './BulkActionBar';
 export { Skeleton, SkeletonCardGrid, SkeletonTable, SkeletonList } from './Skeleton';
 
+export interface PageHeaderProps {
+  eyebrow?: string;
+  title: string;
+  subtitle?: string;
+  actions?: React.ReactNode;
+  icon?: LucideIcon;
+}
+
 /**
  * Architectural page header with mono eyebrow, display heading, and action bar.
  */
-export const PageHeader = ({ eyebrow, title, subtitle, actions, icon: IconComponent }) => (
+export const PageHeader: React.FC<PageHeaderProps> = ({
+  eyebrow,
+  title,
+  subtitle,
+  actions,
+  icon: IconComponent,
+}) => (
   <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-1">
     <div className="space-y-1">
       {eyebrow && (
@@ -53,10 +68,24 @@ export const PageHeader = ({ eyebrow, title, subtitle, actions, icon: IconCompon
   </div>
 );
 
+export interface AppCardProps {
+  children?: React.ReactNode;
+  className?: string;
+  padding?: CardProps['padding'];
+  elevation?: CardProps['elevation'];
+  variant?: CardProps['variant'];
+}
+
 /**
  * Architectural card surface pairing theme palette with Astryx Card.
  */
-export const AppCard = ({ children, className = '', padding = 5, elevation = 'low', variant = 'default' }) => (
+export const AppCard: React.FC<AppCardProps> = ({
+  children,
+  className = '',
+  padding = 5,
+  elevation = 'low',
+  variant = 'default',
+}) => (
   <Card
     variant={variant}
     padding={padding}
@@ -67,10 +96,22 @@ export const AppCard = ({ children, className = '', padding = 5, elevation = 'lo
   </Card>
 );
 
+export interface AppModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  title: string;
+  subtitle?: string;
+  width?: DialogProps['width'];
+  purpose?: DialogProps['purpose'];
+  children?: React.ReactNode;
+  footer?: React.ReactNode;
+  headerEnd?: React.ReactNode;
+}
+
 /**
  * Shared accessible modal wrapper built on @astryxdesign/core Dialog + Layout.
  */
-export const AppModal = ({
+export const AppModal: React.FC<AppModalProps> = ({
   isOpen,
   onClose,
   title,
@@ -111,7 +152,11 @@ export const AppModal = ({
   </Dialog>
 );
 
-export const LoadingView = ({ label = 'Loading workspace data...' }) => (
+export interface LoadingViewProps {
+  label?: string;
+}
+
+export const LoadingView: React.FC<LoadingViewProps> = ({ label = 'Loading workspace data...' }) => (
   <div className="flex flex-col items-center justify-center gap-3 py-16" role="status" aria-live="polite">
     <Spinner size="lg" />
     <span className="font-mono text-xs uppercase tracking-widest text-zinc-600 dark:text-zinc-300">

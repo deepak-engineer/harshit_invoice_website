@@ -1,27 +1,32 @@
-import axios from 'axios';
+import axios, { type AxiosInstance } from 'axios';
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || '/invoice_backend/api';
-const API_V1_BASE_URL = import.meta.env.VITE_API_V1_URL || '/api/v1';
+const API_BASE_URL: string = import.meta.env.VITE_API_URL || '/invoice_backend/api';
+const API_V1_BASE_URL: string = import.meta.env.VITE_API_V1_URL || '/api/v1';
 
 let cachedCsrfToken = '';
-let pendingCsrfRequest = null;
+let pendingCsrfRequest: Promise<string> | null = null;
 
-export const readCookie = (name) => {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+export const readCookie = (name: string): string => {
   if (typeof document === 'undefined' || !document.cookie) {
     return '';
   }
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const match = document.cookie.match(new RegExp(`(?:^|; )${escaped}=([^;]*)`));
-  return match ? decodeURIComponent(match[1]) : '';
+  const encoded = match?.[1];
+  return encoded ? decodeURIComponent(encoded) : '';
 };
 
-export const setCsrfToken = (token) => {
+export const setCsrfToken = (token: unknown): void => {
   if (typeof token === 'string' && token.length > 0) {
     cachedCsrfToken = token;
   }
 };
 
-export const ensureCsrfToken = async () => {
+export const ensureCsrfToken = async (): Promise<string> => {
   const cookieToken = readCookie('XSRF-TOKEN');
   if (cookieToken) {
     cachedCsrfToken = cookieToken;
@@ -33,9 +38,11 @@ export const ensureCsrfToken = async () => {
 
   if (!pendingCsrfRequest) {
     pendingCsrfRequest = axios
-      .get(`${API_V1_BASE_URL}/auth/csrf-token`, { withCredentials: true })
+      .get<unknown>(`${API_V1_BASE_URL}/auth/csrf-token`, { withCredentials: true })
       .then((res) => {
-        const token = res?.data?.csrf_token || readCookie('XSRF-TOKEN') || '';
+        const data = res.data;
+        const bodyToken = isRecord(data) && typeof data.csrf_token === 'string' ? data.csrf_token : '';
+        const token = bodyToken || readCookie('XSRF-TOKEN') || '';
         if (token) {
           cachedCsrfToken = token;
         }
@@ -49,14 +56,13 @@ export const ensureCsrfToken = async () => {
   return pendingCsrfRequest;
 };
 
-const attachInterceptors = (instance) => {
+const attachInterceptors = (instance: AxiosInstance): AxiosInstance => {
   instance.interceptors.request.use(async (config) => {
     const method = (config.method || 'get').toUpperCase();
     if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
       const token = await ensureCsrfToken();
       if (token) {
-        config.headers = config.headers || {};
-        config.headers['X-CSRF-Token'] = token;
+        config.headers.set('X-CSRF-Token', token);
       }
     }
     return config;
@@ -64,14 +70,19 @@ const attachInterceptors = (instance) => {
 
   instance.interceptors.response.use(
     (response) => {
-      if (response?.data?.csrf_token) {
+      if (isRecord(response.data) && typeof response.data.csrf_token === 'string') {
         setCsrfToken(response.data.csrf_token);
       }
       return response;
     },
-    (error) => {
-      if (error.response) {
-        const code = error.response.data?.error?.code || error.response.data?.code;
+    (error: unknown) => {
+      if (axios.isAxiosError(error) && error.response) {
+        const rawData: unknown = error.response.data;
+        const nestedErr = isRecord(rawData) && isRecord(rawData.error) ? rawData.error : null;
+        const code =
+          (nestedErr && typeof nestedErr.code === 'string' ? nestedErr.code : undefined) ??
+          (isRecord(rawData) && typeof rawData.code === 'string' ? rawData.code : undefined);
+
         if (error.response.status === 401 && window.location.pathname !== '/login') {
           window.location.href = '/login';
         } else if (
@@ -88,7 +99,7 @@ const attachInterceptors = (instance) => {
   return instance;
 };
 
-const api = attachInterceptors(
+const api: AxiosInstance = attachInterceptors(
   axios.create({
     baseURL: API_BASE_URL,
     withCredentials: true,
@@ -96,7 +107,7 @@ const api = attachInterceptors(
   })
 );
 
-export const v1Api = attachInterceptors(
+export const v1Api: AxiosInstance = attachInterceptors(
   axios.create({
     baseURL: API_V1_BASE_URL,
     withCredentials: true,

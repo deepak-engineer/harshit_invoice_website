@@ -2,10 +2,16 @@ import React from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@astryxdesign/core/Button';
 
+export interface BulkActionBarProps {
+  selectedCount: number;
+  onClear?: () => void;
+  children?: React.ReactNode;
+}
+
 /**
  * Keyboard-accessible bulk action bar announcing selection counts via aria-live.
  */
-export const BulkActionBar = ({ selectedCount, onClear, children }) => {
+export const BulkActionBar: React.FC<BulkActionBarProps> = ({ selectedCount, onClear, children }) => {
   if (!selectedCount) return null;
 
   return (

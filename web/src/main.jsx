@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import '@astryxdesign/theme-neutral/fonts.css';
 import './index.css';
 import App from './App.jsx';
-import { ThemeProvider } from './context/ThemeProvider.jsx';
+import { ThemeProvider } from './context/ThemeProvider';
 
 const queryClient = new QueryClient({
   defaultOptions: {

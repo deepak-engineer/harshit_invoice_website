@@ -1,11 +1,18 @@
 import React, { useId } from 'react';
-import { useAppTheme } from '../context/ThemeProvider.jsx';
+import { useAppTheme } from '../context/ThemeContext';
+
+export interface CronsLogoProps {
+  mode?: 'auto' | 'light' | 'dark';
+  className?: string;
+  showTagline?: boolean;
+  alt?: string;
+}
 
 /**
  * Transparent Crons vector emblem + wordmark + tagline using an SVG mask cutout
  * around the diagonal arrow so it blends seamlessly onto light or dark surfaces.
  */
-const CronsLogo = ({
+const CronsLogo: React.FC<CronsLogoProps> = ({
   mode = 'auto',
   className = 'h-12 w-auto',
   showTagline = true,

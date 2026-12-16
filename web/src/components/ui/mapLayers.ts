@@ -1,6 +1,6 @@
 import L from 'leaflet';
 
-export function escapeHtml(str) {
+export function escapeHtml(str: unknown): string {
   return String(str ?? '')
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
@@ -9,7 +9,7 @@ export function escapeHtml(str) {
     .replaceAll("'", '&#39;');
 }
 
-export function createEmployeeIcon(isStale, isMock, isSelected) {
+export function createEmployeeIcon(isStale: boolean, isMock: boolean, isSelected: boolean): L.DivIcon {
   const fill = isMock ? '#dc2626' : isStale ? '#d97706' : '#059669';
   const ring = isSelected ? '#3E0F8D' : '#ffffff';
   const size = isSelected ? 22 : 16;
@@ -22,7 +22,7 @@ export function createEmployeeIcon(isStale, isMock, isSelected) {
   });
 }
 
-export function createSiteIcon(verified, selected) {
+export function createSiteIcon(verified: boolean, selected: boolean): L.DivIcon {
   const bg = verified ? '#3E0F8D' : '#b45309';
   const border = selected ? '#E4DA72' : '#ffffff';
   return L.divIcon({

@@ -2,10 +2,22 @@ import React from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { AppModal } from './AstryxUI';
 
+export interface ConfirmDialogProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+  title: string;
+  message: React.ReactNode;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  destructive?: boolean;
+  isLoading?: boolean;
+}
+
 /**
  * Shared accessible confirmation dialog replacing native window.confirm().
  */
-export const ConfirmDialog = ({
+export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   isOpen,
   onClose,
   onConfirm,
@@ -20,7 +32,7 @@ export const ConfirmDialog = ({
     isOpen={isOpen}
     onClose={onClose}
     title={title}
-    purpose="confirm"
+    purpose="form"
     width={440}
     footer={
       <div className="flex justify-end gap-2.5 w-full">

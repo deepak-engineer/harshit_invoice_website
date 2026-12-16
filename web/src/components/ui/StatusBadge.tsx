@@ -9,10 +9,18 @@ import {
   Navigation,
   Shield,
   CircleDashed,
+  type LucideIcon,
 } from 'lucide-react';
-import { Badge } from '@astryxdesign/core/Badge';
+import { Badge, type BadgeVariant } from '@astryxdesign/core/Badge';
 
-const STATUS_META = {
+interface StatusStyle {
+  variant: BadgeVariant;
+  Icon: LucideIcon;
+}
+
+const DEFAULT_META: StatusStyle = { variant: 'neutral', Icon: CircleDashed };
+
+const STATUS_META: Record<string, StatusStyle> = {
   PAID: { variant: 'green', Icon: CheckCircle2 },
   APPROVED: { variant: 'green', Icon: CheckCircle2 },
   COMPLETED: { variant: 'green', Icon: CheckCircle2 },
@@ -43,12 +51,18 @@ const STATUS_META = {
   'N/A': { variant: 'neutral', Icon: CircleDashed },
 };
 
+export interface StatusBadgeProps {
+  status?: string | null;
+  label?: React.ReactNode;
+  icon?: React.ReactNode;
+}
+
 /**
  * Accessible status indicator: never relies on color alone (always renders an icon + label).
  */
-export const StatusBadge = ({ status, label, icon }) => {
+export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, label, icon }) => {
   const normalized = String(status || 'N/A').trim().toUpperCase();
-  const meta = STATUS_META[normalized] || { variant: 'neutral', Icon: CircleDashed };
+  const meta = STATUS_META[normalized] ?? DEFAULT_META;
   const IconComp = meta.Icon;
 
   return (

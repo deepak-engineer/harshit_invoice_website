@@ -3,13 +3,20 @@ import { UploadCloud, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { IconButton } from '@astryxdesign/core/IconButton';
 
-const SignatureUploader = ({ signature, setSignature, label = 'Upload Signature', inline = false }) => {
-  const handleFileChange = (e) => {
-    const file = e.target.files?.[0];
-    if (file) processFile(file);
-  };
+export interface SignatureUploaderProps {
+  signature: string | null | undefined;
+  setSignature: (dataUrl: string) => void;
+  label?: string;
+  inline?: boolean;
+}
 
-  const processFile = (file) => {
+const SignatureUploader: React.FC<SignatureUploaderProps> = ({
+  signature,
+  setSignature,
+  label = 'Upload Signature',
+  inline = false,
+}) => {
+  const processFile = (file: File): void => {
     if (!file.type.startsWith('image/')) {
       toast.error('Please upload an image file');
       return;
@@ -20,14 +27,21 @@ const SignatureUploader = ({ signature, setSignature, label = 'Upload Signature'
     }
     const reader = new FileReader();
     reader.onload = (event) => {
-      setSignature(event.target.result);
+      if (typeof event.target?.result === 'string') {
+        setSignature(event.target.result);
+      }
     };
     reader.readAsDataURL(file);
   };
 
-  const onDragOver = (e) => e.preventDefault();
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>): void => {
+    const file = e.target.files?.[0];
+    if (file) processFile(file);
+  };
 
-  const onDrop = (e) => {
+  const onDragOver = (e: React.DragEvent<HTMLDivElement>): void => e.preventDefault();
+
+  const onDrop = (e: React.DragEvent<HTMLDivElement>): void => {
     e.preventDefault();
     const file = e.dataTransfer.files?.[0];
     if (file) processFile(file);

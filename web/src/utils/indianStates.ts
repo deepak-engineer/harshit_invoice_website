@@ -1,6 +1,6 @@
 /**
  * Canonical Indian States & Union Territories used for site/employee holiday jurisdiction selectors.
- * Holidays themselves live on the backend (`holidays` table via /api/v1/holidays) — never calculate salary in JS.
+ * Holidays themselves live on the backend (`holidays` table via /api/v1/holidays) — never calculate salary in TS.
  */
 export const INDIAN_STATES = [
   'Andaman and Nicobar Islands',
@@ -38,4 +38,6 @@ export const INDIAN_STATES = [
   'Uttar Pradesh',
   'Uttarakhand',
   'West Bengal',
-];
+] as const;
+
+export type IndianState = (typeof INDIAN_STATES)[number];

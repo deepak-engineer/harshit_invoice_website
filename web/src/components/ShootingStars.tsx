@@ -1,6 +1,25 @@
 import React from 'react';
 
-const WHITE_MINI_STARS = [
+interface StarSpec {
+  id: string;
+  top: string;
+  left: string;
+  tail: number;
+  duration: string;
+  delay: string;
+  distance: string;
+}
+
+interface TwinkleSpec {
+  id: string;
+  top: string;
+  left: string;
+  size: number;
+  duration: string;
+  delay: string;
+}
+
+const WHITE_MINI_STARS: ReadonlyArray<StarSpec> = [
   { id: 'wm-1', top: '-6%', left: '4%', tail: 62, duration: '3.4s', delay: '0s', distance: '960px' },
   { id: 'wm-2', top: '8%', left: '-10%', tail: 54, duration: '4.1s', delay: '0.6s', distance: '1040px' },
   { id: 'wm-3', top: '-8%', left: '22%', tail: 68, duration: '3.8s', delay: '1.3s', distance: '980px' },
@@ -17,7 +36,7 @@ const WHITE_MINI_STARS = [
   { id: 'wm-14', top: '22%', left: '46%', tail: 72, duration: '4.5s', delay: '4.7s', distance: '820px' },
 ];
 
-const AMBIENT_TWINKLES = [
+const AMBIENT_TWINKLES: ReadonlyArray<TwinkleSpec> = [
   { id: 'tw-1', top: '8%', left: '12%', size: 2, duration: '3.2s', delay: '0.2s' },
   { id: 'tw-2', top: '14%', left: '34%', size: 1.5, duration: '4.4s', delay: '1.1s' },
   { id: 'tw-3', top: '6%', left: '58%', size: 2, duration: '3.8s', delay: '0.7s' },
@@ -36,10 +55,15 @@ const AMBIENT_TWINKLES = [
   { id: 'tw-16', top: '91%', left: '84%', size: 2, duration: '4.0s', delay: '0.8s' },
 ];
 
+export interface ShootingStarsProps {
+  variant?: 'white-mini' | 'accent';
+  className?: string;
+}
+
 /**
  * Diagonal glowing shooting stars streaking from left-top to right-bottom.
  */
-const ShootingStars = ({ variant = 'white-mini', className = '' }) => {
+const ShootingStars: React.FC<ShootingStarsProps> = ({ variant = 'white-mini', className = '' }) => {
   const isMini = variant === 'white-mini';
 
   return (

@@ -1,3 +1,4 @@
+import type { LucideIcon } from 'lucide-react';
 import {
   LayoutDashboard,
   Compass,
@@ -14,12 +15,23 @@ import {
   Navigation,
 } from 'lucide-react';
 
+export interface NavItem {
+  name: string;
+  path: string;
+  icon: LucideIcon;
+}
+
+export interface NavGroup {
+  label: string;
+  items: NavItem[];
+}
+
 /**
  * Navigation groups aligned with Phase 5 IA:
  * Overview | People | Money | Sites | Admin
  */
-export function buildAdminNavGroups(isSuperAdmin) {
-  const adminGroupItems = [
+export function buildAdminNavGroups(isSuperAdmin: boolean): NavGroup[] {
+  const adminGroupItems: NavItem[] = [
     ...(isSuperAdmin ? [{ name: 'Admins', path: '/admin/manage-admins', icon: UserCog }] : []),
     { name: 'Settings', path: '/admin/settings', icon: Settings },
   ];
@@ -62,7 +74,7 @@ export function buildAdminNavGroups(isSuperAdmin) {
   ];
 }
 
-export const EMPLOYEE_NAV_GROUPS = [
+export const EMPLOYEE_NAV_GROUPS: NavGroup[] = [
   {
     label: 'Field Portal',
     items: [

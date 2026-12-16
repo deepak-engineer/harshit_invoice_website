@@ -3,11 +3,21 @@ import { Search, RotateCcw } from 'lucide-react';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Button } from '@astryxdesign/core/Button';
 
+export interface FilterBarProps {
+  searchValue?: string;
+  onSearchChange?: (value: string) => void;
+  searchPlaceholder?: string;
+  searchLabel?: string;
+  children?: React.ReactNode;
+  onReset?: () => void;
+  hasActiveFilters?: boolean;
+}
+
 /**
  * Shared search & filter toolbar with accessible labels and optional reset control.
  */
-export const FilterBar = ({
-  searchValue,
+export const FilterBar: React.FC<FilterBarProps> = ({
+  searchValue = '',
   onSearchChange,
   searchPlaceholder = 'Search...',
   searchLabel = 'Search records',
@@ -23,7 +33,7 @@ export const FilterBar = ({
           label={searchLabel}
           isLabelHidden
           value={searchValue}
-          onChange={onSearchChange}
+          onChange={(val) => onSearchChange(val)}
           placeholder={searchPlaceholder}
           startIcon={<Search className="w-4 h-4" aria-hidden="true" />}
           hasClear

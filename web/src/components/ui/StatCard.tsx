@@ -1,10 +1,21 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import type { LucideIcon } from 'lucide-react';
+
+export interface StatCardProps {
+  label: string;
+  value: React.ReactNode;
+  subvalue?: React.ReactNode;
+  icon?: LucideIcon;
+  accentClass?: string;
+  hint?: string;
+  to?: string;
+}
 
 /**
  * Shared accessible KPI card keeping >= 4.5:1 contrast across light and dark themes.
  */
-export const StatCard = ({
+export const StatCard: React.FC<StatCardProps> = ({
   label,
   value,
   subvalue,

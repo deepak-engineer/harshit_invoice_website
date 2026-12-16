@@ -5,13 +5,62 @@ import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
 import { MarkerClusterGroup } from 'leaflet.markercluster';
 import { escapeHtml, createEmployeeIcon, createSiteIcon } from './mapLayers';
 
-const DEFAULT_INDIA_CENTER = [22.9734, 78.6569];
+const DEFAULT_INDIA_CENTER: [number, number] = [22.9734, 78.6569];
+
+export interface MapEmployeeMarker {
+  employee_id: number;
+  employee_name: string;
+  emp_id?: string | null;
+  lat: number | string | null;
+  lng: number | string | null;
+  accuracy_m?: number | string | null;
+  is_stale?: boolean;
+  is_mock?: boolean;
+}
+
+export interface MapSiteMarker {
+  id: number;
+  name: string;
+  code: string;
+  latitude: number | string | null;
+  longitude: number | string | null;
+  geofence_radius?: number | string | null;
+  location_status?: string | null;
+}
+
+export interface MapLatLngPoint {
+  lat: number | string;
+  lng: number | string;
+}
+
+export interface MapDraggablePin {
+  lat: number | string | null;
+  lng: number | string | null;
+  radius?: number | string | null;
+}
+
+export interface MapViewProps {
+  tileUrl?: string | null;
+  tileAttribution?: string | null;
+  heightClass?: string;
+  employees?: ReadonlyArray<MapEmployeeMarker>;
+  sites?: ReadonlyArray<MapSiteMarker>;
+  selectedEmployeeId?: number | null;
+  onSelectEmployee?: (emp: MapEmployeeMarker) => void;
+  trailPoints?: ReadonlyArray<MapLatLngPoint>;
+  routePoints?: ReadonlyArray<MapLatLngPoint>;
+  draggablePin?: MapDraggablePin | null;
+  onPinDragEnd?: (coords: { lat: number; lng: number }) => void;
+  center?: [number, number] | null;
+  zoom?: number;
+  ariaLabel?: string;
+}
 
 /**
  * Reusable interactive Leaflet map supporting clustered employees, accuracy circles,
  * site geofence circles, draggable verification pins, trails, and routes.
  */
-export const MapView = ({
+export const MapView: React.FC<MapViewProps> = ({
   tileUrl,
   tileAttribution,
   heightClass = 'h-[420px]',
@@ -27,12 +76,12 @@ export const MapView = ({
   zoom = 12,
   ariaLabel = 'Interactive operational map',
 }) => {
-  const containerRef = useRef(null);
-  const mapRef = useRef(null);
-  const layerGroupRef = useRef(null);
-  const clusterGroupRef = useRef(null);
-  const tileLayerRef = useRef(null);
-  const pinRef = useRef(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const layerGroupRef = useRef<L.LayerGroup | null>(null);
+  const clusterGroupRef = useRef<MarkerClusterGroup | null>(null);
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const pinRef = useRef<L.Marker | null>(null);
   const onSelectEmployeeRef = useRef(onSelectEmployee);
   const onPinDragEndRef = useRef(onPinDragEnd);
   const initialCenterRef = useRef(center);
@@ -47,7 +96,7 @@ export const MapView = ({
     if (!containerRef.current || mapRef.current) return undefined;
 
     const map = L.map(containerRef.current, {
-      center: initialCenterRef.current || DEFAULT_INDIA_CENTER,
+      center: initialCenterRef.current ?? DEFAULT_INDIA_CENTER,
       zoom: initialCenterRef.current ? initialZoomRef.current : 5,
       zoomControl: true,
     });
@@ -62,7 +111,10 @@ export const MapView = ({
           className: '',
           iconSize: L.point(32, 32),
         }),
-    }).addTo(map);
+    });
+    if (clusterGroup instanceof L.Layer) {
+      map.addLayer(clusterGroup);
+    }
 
     mapRef.current = map;
     layerGroupRef.current = layerGroup;
@@ -108,7 +160,7 @@ export const MapView = ({
       pinRef.current = null;
     }
 
-    const bounds = [];
+    const bounds: [number, number][] = [];
 
     sites.forEach((site) => {
       if (site.latitude == null || site.longitude == null) return;
@@ -160,13 +212,13 @@ export const MapView = ({
     });
 
     if (trailPoints.length >= 2) {
-      const coords = trailPoints.map((p) => [Number(p.lat), Number(p.lng)]);
+      const coords: [number, number][] = trailPoints.map((p) => [Number(p.lat), Number(p.lng)]);
       bounds.push(...coords);
       L.polyline(coords, { color: '#2563EB', weight: 3.5, opacity: 0.85 }).addTo(layerGroup);
     }
 
     if (routePoints.length >= 2) {
-      const rCoords = routePoints.map((p) => [Number(p.lat), Number(p.lng)]);
+      const rCoords: [number, number][] = routePoints.map((p) => [Number(p.lat), Number(p.lng)]);
       bounds.push(...rCoords);
       L.polyline(rCoords, { color: '#7C3AED', weight: 4, dashArray: '8 6', opacity: 0.9 }).addTo(layerGroup);
     }

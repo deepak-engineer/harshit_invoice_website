@@ -4,13 +4,19 @@ import { Menu, X, LogOut, Sun, Moon } from 'lucide-react';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Badge } from '@astryxdesign/core/Badge';
-import { useAppTheme } from '../context/ThemeProvider.jsx';
+import { useAppTheme } from '../context/ThemeContext';
 import CronsLogo from './CronsLogo';
-import { buildAdminNavGroups, EMPLOYEE_NAV_GROUPS } from './navConfig';
+import { buildAdminNavGroups, EMPLOYEE_NAV_GROUPS, type NavGroup } from './navConfig';
 import { v1Api } from '../utils/api';
 
-const SidebarNavGroups = ({ groups, pathname, onNavigate }) => {
-  const isActive = (path) => {
+interface SidebarNavGroupsProps {
+  groups: ReadonlyArray<NavGroup>;
+  pathname: string;
+  onNavigate?: () => void;
+}
+
+const SidebarNavGroups: React.FC<SidebarNavGroupsProps> = ({ groups, pathname, onNavigate }) => {
+  const isActive = (path: string): boolean => {
     if (path === '/admin/invoices' && (pathname === '/admin/invoices' || pathname.includes('/invoice/'))) {
       return true;
     }
@@ -57,7 +63,7 @@ const SidebarNavGroups = ({ groups, pathname, onNavigate }) => {
   );
 };
 
-const Layout = () => {
+const Layout: React.FC = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const { isDarkMode, toggleTheme } = useAppTheme();
   const navigate = useNavigate();
@@ -67,7 +73,7 @@ const Layout = () => {
 
   const navGroups = isAdmin ? buildAdminNavGroups(isSuperAdmin) : EMPLOYEE_NAV_GROUPS;
 
-  const handleLogout = async () => {
+  const handleLogout = async (): Promise<void> => {
     try {
       await v1Api.post('/auth/logout');
     } catch {
