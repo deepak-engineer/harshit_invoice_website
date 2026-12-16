@@ -153,15 +153,19 @@ jobs:
           curl -fsS --max-time 60 "https://invoice.crons.online/invoice_backend/extract_vendor.php?token=${{ env.DEPLOY_TOKEN }}"
 
       - name: Run CLI Migrations Over SSH (when SSH secrets configured)
-        if: ${{ secrets.SSH_HOST != '' && secrets.SSH_USER != '' && secrets.SSH_PRIVATE_KEY != '' }}
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
-          SSH_PORT: ${{ secrets.SSH_PORT || '65002' }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
           SSH_USER: ${{ secrets.SSH_USER }}
           SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
         run: |
+          if [[ -z "$SSH_HOST" || -z "$SSH_USER" || -z "$SSH_KEY" ]]; then
+            echo "SSH secrets not configured; skipping automated SSH migration (run php domains/invoice.crons.online/backend/bin/migrate.php via SSH)."
+            exit 0
+          fi
+          PORT="${SSH_PORT:-65002}"
           install -m 600 <(printf '%s\n' "$SSH_KEY") /tmp/deploy_key
-          ssh -i /tmp/deploy_key -p "$SSH_PORT" -o StrictHostKeyChecking=accept-new "${SSH_USER}@${SSH_HOST}" \
+          ssh -i /tmp/deploy_key -p "$PORT" -o StrictHostKeyChecking=accept-new "${SSH_USER}@${SSH_HOST}" \
             "php domains/invoice.crons.online/backend/bin/migrate.php"
           rm -f /tmp/deploy_key
 
