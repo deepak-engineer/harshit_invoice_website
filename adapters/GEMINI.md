@@ -1,7 +1,7 @@
 # Gemini Adapter
 
 > **Everything in this file is optional.**
-> For canonical rules, see [PROJECT_RULES.md](../PROJECT_RULES.md).
+> For canonical rules, see [AGENTS.md](../AGENTS.md).
 
 This adapter provides optional enhancements for Gemini models in Antigravity.
 
@@ -75,7 +75,7 @@ The `.gemini/GEMINI.md` file can reference this adapter:
 ```markdown
 # In .gemini/GEMINI.md
 
-For canonical rules, see PROJECT_RULES.md.
+For canonical rules, see [AGENTS.md](../AGENTS.md).
 For Gemini-specific tips, see adapters/GEMINI.md.
 ```
 
@@ -89,4 +89,4 @@ For Gemini-specific tips, see adapters/GEMINI.md.
 
 ---
 
-*See PROJECT_RULES.md for canonical requirements.*
+*See [AGENTS.md](../AGENTS.md) for canonical requirements.*

@@ -14,20 +14,20 @@ Place secrets and backend domain code **outside `public_html`** whenever Hosting
 ├── .env                          # Outside webroot secrets (DB_*, AUTH_TOKEN_SECRET, RESEND_*, ORS_*, MAP_TILE_URL)
 ├── backend/                      # Phase 0-5 domain services, repositories, policies, migrations, CLI scripts
 └── public_html/
-    ├── .htaccess                 # SPA fallback + security headers (deployed from frontend/dist/.htaccess)
-    ├── index.html, assets/       # Built Vite bundle (frontend/dist/)
-    └── invoice_backend/          # PHP entrypoint adapters, Composer vendor/, uploads/ (preserved across deploys)
+    ├── .htaccess                 # SPA fallback, /api/v1/* rewrite & security headers (deployed from web/dist/.htaccess)
+    ├── index.html, assets/       # Built Vite bundle (web/dist/)
+    └── invoice_backend/          # PHP entrypoint adapters (deployed from backend/public/), Composer vendor/, uploads/ (preserved across deploys)
 ```
 
-> **Note:** [EnvLoader.php](file:///c:/xampp/htdocs/harshit_invoice_website/backend/src/Config/EnvLoader.php) checks parent directories above `public_html` (`../.env`, `../../.env`) before `invoice_backend/.env`. Keep `AUTH_TOKEN_SECRET` (`>= 32` chars) and `CORS_ALLOWED_ORIGINS=https://invoice.crons.online` set in `.env`.
+> **Note:** [EnvLoader.php](file:///c:/xampp/htdocs/harshit_invoice_website/backend/src/Config/EnvLoader.php) checks parent directories above `public_html` (`../.env`, `../../.env`) before `backend/.env` or `invoice_backend/.env`. Keep `AUTH_TOKEN_SECRET` (`>= 32` chars) and `CORS_ALLOWED_ORIGINS=https://invoice.crons.online` set in `.env`.
 
 ---
 
 ## 2. Step-by-Step Deployment Order
 
-### Step 1: Backend (`backend/` + `invoice_backend/` + Migrations)
-1. Automated via [deploy.yml](file:///c:/xampp/htdocs/harshit_invoice_website/.github/workflows/deploy.yml) `deploy-backend` job (runs after PHPUnit, `@crons/shared`, and Gitleaks checks pass).
-2. Deploys `backend/` and `invoice_backend/` **before** `deploy-web`, preserving server `uploads/`, `vendor/`, and `.env`.
+### Step 1: Backend (`backend/` + `backend/public/` + Migrations)
+1. Automated via [deploy.yml](file:///c:/xampp/htdocs/harshit_invoice_website/.github/workflows/deploy.yml) `deploy-backend` job (runs after PHPUnit, PHPStan, `@crons/shared`, and Gitleaks checks pass).
+2. Deploys non-public `backend/` (`src/`, `migrations/`, `bin/`) outside `public_html` and maps `backend/public/` -> server `public_html/invoice_backend/` **before** `deploy-web`, preserving server `uploads/`, `vendor/`, and `.env`.
 3. Run idempotent migrations over Hostinger SSH (or automated SSH step in `deploy.yml` when `SSH_HOST`/`SSH_USER`/`SSH_PRIVATE_KEY` are configured):
    ```bash
    php domains/invoice.crons.online/backend/bin/migrate.php
@@ -53,7 +53,7 @@ All scripts enforce `PHP_SAPI === 'cli'` and require zero HTTP exposure:
    php ~/domains/invoice.crons.online/backend/bin/geocode-sites.php --limit=50
    ```
 
-### Step 3: Web Portal (`frontend/dist/`)
+### Step 3: Web Portal (`web/dist/`)
 1. Triggered cleanly by `deploy-web` (`needs: deploy-backend`) in [deploy.yml](file:///c:/xampp/htdocs/harshit_invoice_website/.github/workflows/deploy.yml).
 2. Uploads built SPA bundle + security-hardened `.htaccess` (`CSP`, `HSTS`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy: geolocation=(self)`).
 3. Smoke check login, `/admin/dashboard`, `/admin/locations`, `/admin/payroll`, and `/employee/expenses`.
@@ -68,12 +68,12 @@ All scripts enforce `PHP_SAPI === 'cli'` and require zero HTTP exposure:
 ## 3. Rollback Procedures
 
 ### Web Rollback (Fastest, Seconds)
-- Check out the previous healthy tag/commit locally or via GitHub Actions `workflow_dispatch`, rebuild `frontend/dist`, and sync `public_html/` (excluding `invoice_backend/`).
+- Check out the previous healthy tag/commit locally or via GitHub Actions `workflow_dispatch`, rebuild `web/dist`, and sync `public_html/` (excluding `invoice_backend/`).
 - Because API `/api/v1` preserves backward-compatible responses and legacy `/api` remains active, rolling back SPA static assets works cleanly without touching DB schema.
 
 ### Backend Code Rollback (Minutes)
 - **Never drop or manually reverse applied `schema_migrations` (`0001`–`0010`) in production.** Every migration is additive/backward-compatible (`NULL`-defaulted new columns, new tables).
-- Re-deploy previous healthy `backend/` + `invoice_backend/` commit via FTP/SSH without modifying `.env` or `uploads/`.
+- Re-deploy previous healthy `backend/` (including `backend/public/`) commit via FTP/SSH without modifying `.env` or `uploads/`.
 - If maintenance window is needed during emergency triage, toggle `APP_MAINTENANCE=true` and `APP_MAINTENANCE_MESSAGE="..."` in `.env` (takes effect immediately via `GET /v1/app/config`).
 
 ### Android Rollback / Force-Stop

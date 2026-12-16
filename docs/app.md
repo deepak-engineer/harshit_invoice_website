@@ -8,9 +8,8 @@ Complete technical documentation of the **Crons Invoice & Field Operations** mon
 
 ```text
 harshit_invoice_website/
-├── backend/            # Authoritative PHP 8.2 domain Services, Repositories, Policies, OpenAPI Router, Migrations (0001-0010), CLI scripts & PHPUnit tests
-├── invoice_backend/    # Apache webroot adapters (/api + /api/v1 front controllers), Composer dependencies (PhpSpreadsheet 5.13, Dompdf 3.1, PHPMailer 7.5), CLI-only legacy wrappers
-├── frontend/           # React 19 + Vite 8 + Astryx + Tailwind v4 + TanStack Query web portal (admin + employee web views; represents `web/` in AGENTS.md)
+├── backend/            # Authoritative PHP 8.2 domain Services, Repositories, Policies, OpenAPI Router, Migrations (0001-0010), CLI scripts, PHPUnit tests & public/ webroot entrypoints
+├── web/                # React 19 + TypeScript + Vite 8 + Astryx + Tailwind v4 + TanStack Query web portal (admin + employee web views)
 ├── app/                # Expo SDK 58 + React Native 0.88 Android TypeScript app (online.crons.workforce) using `/api/v1` + offline SQLite outbox
 ├── packages/shared/    # Shared `@crons/shared` package: Zod schemas, enums, design tokens, `formatINR`/IST formatters, polyline/reroute geo utils, generated OpenAPI TS types + `CronsApiClient`
 ├── docs/               # `openapi.yaml`, `decisions.md`, `audit.md`, `threat-model.md`, `deploy-and-rollback.md`, `android-release.md`
@@ -21,14 +20,14 @@ harshit_invoice_website/
 
 ## 2. Core Principles & Non-Negotiable Boundaries
 
-1. **Single Source of Truth in PHP Services (`backend/src/Services/`):** Money math (`Money` integer paise + half-up basis points), payroll calculation, state holidays, geofence evaluation, attendance state transitions, site claiming concurrency, routing, and dashboard aggregations execute exclusively server-side. Neither `frontend/` nor `app/` calculates payroll or trusts client-supplied GPS distance.
+1. **Single Source of Truth in PHP Services (`backend/src/Services/`):** Money math (`Money` integer paise + half-up basis points), payroll calculation, state holidays, geofence evaluation, attendance state transitions, site claiming concurrency, routing, and dashboard aggregations execute exclusively server-side. Neither `web/` nor `app/` calculates payroll or trusts client-supplied GPS distance.
 2. **Integer Paise & IST Business Dates:** Currency values use integer paise (`int` / `BIGINT` / `PaiseConverter`); instant timestamps persist in UTC while business dates derive in `Asia/Kolkata` (`PayrollService`, `@crons/shared` `toIstDate`).
 3. **Default-Deny Authorization & Strict OpenAPI Validation:** Every `/api/v1` route requires an explicit `Policy` check (`backend/src/Policy/*`), rejects unknown JSON properties (`422 VALIDATION_ERROR`), supports `Idempotency-Key` replay on mutating POSTs, and returns standard `{error: {code, message, fields}}` envelopes.
 4. **Photo-Free Field Attendance & Expenses:** Employee check-in/out and expense forms capture zero camera photos or file uploads (GPS telemetry + optional expense `bill_number` only).
 
 ---
 
-## 3. Backend Modules (`backend/` & `invoice_backend/`)
+## 3. Backend Modules (`backend/` & `backend/public/`)
 
 ### Database Migrations (`backend/migrations/`, MariaDB 10.4+ / MySQL)
 Managed forward-only via `php backend/bin/migrate.php` (`MigrationRunner` tracked in `schema_migrations`):
@@ -62,10 +61,10 @@ Managed forward-only via `php backend/bin/migrate.php` (`MigrationRunner` tracke
 
 ---
 
-## 4. Web Portal (`frontend/`)
+## 4. Web Portal (`web/`)
 
-- **Shell & Theme:** React 19 + Vite + Astryx + Tailwind v4 (`#FAFAFA` light / `#09090B` obsidian dark). Ambient `ShootingStars` and `.bg-arch-grid` appear **strictly** on unauthenticated `/login`; authenticated routes use [Layout.jsx](file:///c:/xampp/htdocs/harshit_invoice_website/frontend/src/components/Layout.jsx) grouped via [navConfig.js](file:///c:/xampp/htdocs/harshit_invoice_website/frontend/src/components/navConfig.js) (`Overview | People | Money | Sites | Admin`) with WCAG 2.2 AA focus rings, icon+text `StatusBadge`, skeleton loaders, error/empty states, and `prefers-reduced-motion`.
-- **Feature Modules (`frontend/src/features/` & `pages/`):**
+- **Shell & Theme:** React 19 + TypeScript + Vite + Astryx + Tailwind v4 (`#FAFAFA` light / `#09090B` obsidian dark). Ambient `ShootingStars` and `.bg-arch-grid` appear **strictly** on unauthenticated `/login`; authenticated routes use [Layout](file:///c:/xampp/htdocs/harshit_invoice_website/web/src/components/Layout.tsx) grouped via [navConfig](file:///c:/xampp/htdocs/harshit_invoice_website/web/src/components/navConfig.ts) (`Overview | People | Money | Sites | Admin`) with WCAG 2.2 AA focus rings, icon+text `StatusBadge`, skeleton loaders, error/empty states, and `prefers-reduced-motion`.
+- **Feature Modules (`web/src/features/` & `pages/`):**
   - `AdminDashboard` (`/admin/dashboard`): 1366×768 executive view (4 stat cards, live attendance filter table, Needs Attention deep links, 60s tab-visible auto-refresh).
   - `LocationsPage` (`/admin/locations`): Leaflet + MarkerCluster live map using server `MAP_TILE_URL`, accuracy & geofence circles, stale >10m pins, synchronized accessible list, employee trail + route + ETA, 15s `ETag` polling.
   - `PayrollPage` (`/admin/payroll`): Separate from attendance register; period selector, per-day breakdown modal, adjustments, settings, CSV holiday importer (`?holidays=missing` alert), lock/unlock, CSV/XLSX & Dompdf payslip downloads.

@@ -6,10 +6,10 @@ info:
     Versioned /api/v1 contract for Crons web & Android clients.
     Money values are represented in integer paise (BIGINT). Timestamps are UTC ISO-8601 instants; business dates use Asia/Kolkata.
 servers:
-  - url: /invoice_backend/api/v1
-    description: Hostinger / XAMPP Apache mount
   - url: /api/v1
-    description: Standalone v1 front-controller mount
+    description: Canonical standalone & rewritten v1 front-controller mount
+  - url: /invoice_backend/api/v1
+    description: Hostinger / XAMPP legacy Apache alias mount
 
 components:
   securitySchemes:
