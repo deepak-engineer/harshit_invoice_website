@@ -140,7 +140,7 @@ final class LocationService
                 'lat' => (float)$pt['lat'],
                 'lng' => (float)$pt['lng'],
                 'accuracy_m' => $acc,
-                'speed' => isset($pt['speed']) && $pt['speed'] !== null ? (float)$pt['speed'] : null,
+                'speed' => isset($pt['speed']) ? (float)$pt['speed'] : null,
                 'is_mock' => (bool)$pt['is_mock'],
                 'captured_at' => $capStr,
                 'received_at' => $receivedAtStr,

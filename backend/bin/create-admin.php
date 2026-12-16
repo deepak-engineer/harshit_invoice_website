@@ -18,7 +18,8 @@ use App\Security\PasswordHasher;
 EnvLoader::load();
 
 $options = getopt('', ['username:', 'super-admin', 'reset']);
-$username = isset($options['username']) ? trim((string)$options['username']) : '';
+$usernameOpt = $options['username'] ?? '';
+$username = is_string($usernameOpt) ? trim($usernameOpt) : '';
 $isSuperAdmin = isset($options['super-admin']) ? 1 : 0;
 $allowReset = isset($options['reset']);
 

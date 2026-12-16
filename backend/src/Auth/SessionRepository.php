@@ -33,6 +33,9 @@ final class SessionRepository
         return (new DateTimeImmutable('now', new DateTimeZone('Asia/Kolkata')))->format('Y-m-d');
     }
 
+    /**
+     * @return array<string, mixed>|null
+     */
     public function findAdminByUsername(string $username): ?array
     {
         $stmt = $this->pdo->prepare(
@@ -44,6 +47,9 @@ final class SessionRepository
         return $row ?: null;
     }
 
+    /**
+     * @return array<string, mixed>|null
+     */
     public function findAdminById(int $adminId): ?array
     {
         $stmt = $this->pdo->prepare(
@@ -55,6 +61,9 @@ final class SessionRepository
         return $row ?: null;
     }
 
+    /**
+     * @return array<string, mixed>|null
+     */
     public function findEmployeeByEmail(string $email): ?array
     {
         $stmt = $this->pdo->prepare(
@@ -66,6 +75,9 @@ final class SessionRepository
         return $row ?: null;
     }
 
+    /**
+     * @return array<string, mixed>|null
+     */
     public function findEmployeeById(int $employeeId): ?array
     {
         $stmt = $this->pdo->prepare(
@@ -121,6 +133,9 @@ final class SessionRepository
         return (int)$sel->fetchColumn();
     }
 
+    /**
+     * @return array<string, mixed>|null
+     */
     public function findActiveAdminSession(int $adminId, string $platform): ?array
     {
         $stmt = $this->pdo->prepare(
@@ -204,6 +219,9 @@ final class SessionRepository
         return (int)$this->pdo->lastInsertId();
     }
 
+    /**
+     * @return array<string, mixed>|null
+     */
     public function findDeviceSessionById(int $sessionId): ?array
     {
         $stmt = $this->pdo->prepare('SELECT * FROM device_sessions WHERE id = ?');
@@ -212,6 +230,9 @@ final class SessionRepository
         return $row ?: null;
     }
 
+    /**
+     * @return array<string, mixed>|null
+     */
     public function findDeviceSessionByRefreshHash(string $refreshTokenHash): ?array
     {
         $stmt = $this->pdo->prepare('SELECT * FROM device_sessions WHERE refresh_token_hash = ?');
@@ -220,6 +241,9 @@ final class SessionRepository
         return $row ?: null;
     }
 
+    /**
+     * @return array<string, mixed>|null
+     */
     public function findUsedRefreshHistory(string $refreshTokenHash): ?array
     {
         $stmt = $this->pdo->prepare(

@@ -33,8 +33,9 @@ final class CurlHttpClient implements ExternalHttpClientInterface
             $formattedHeaders[] = "{$k}: {$v}";
         }
 
+        $upperMethod = strtoupper(trim($method));
         curl_setopt_array($ch, [
-            CURLOPT_CUSTOMREQUEST => strtoupper($method),
+            CURLOPT_CUSTOMREQUEST => $upperMethod !== '' ? $upperMethod : 'GET',
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_CONNECTTIMEOUT => min(5, $timeoutSeconds),

@@ -86,7 +86,7 @@ final class Request
     {
         if (preg_match('#(?:^|/)(?:invoice_backend/)?api/v1(/.*)?$#', $urlPath, $matches)) {
             $sub = $matches[1] ?? '/';
-            return $sub === '' ? '/' : '/' . ltrim($sub, '/');
+            return '/' . ltrim($sub, '/');
         }
         return '/' . ltrim($urlPath, '/');
     }
@@ -119,6 +119,9 @@ final class Request
         return $trimmed === '' ? null : $trimmed;
     }
 
+    /**
+     * @return array<string, mixed>
+     */
     public function body(): array
     {
         return $this->jsonBody ?? [];

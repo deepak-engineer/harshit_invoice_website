@@ -129,7 +129,7 @@ final class PolylineCodec
     {
         $n = count($points);
         if ($n <= 2) {
-            return array_values($points);
+            return $points;
         }
 
         $keep = array_fill(0, $n, false);

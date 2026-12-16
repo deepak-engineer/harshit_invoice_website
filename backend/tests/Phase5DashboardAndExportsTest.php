@@ -22,7 +22,6 @@ final class Phase5DashboardAndExportsTest extends TestCase
     private string $empAToken;
     private string $empBToken;
     private int $empAId;
-    private int $empBId;
 
     protected function setUp(): void
     {
@@ -35,7 +34,6 @@ final class Phase5DashboardAndExportsTest extends TestCase
             (1, 'E-501', 'Karan Mehta', 'karan@crons.test', '800.00', 'ACTIVE', 1, '2026-10-01', 'Delhi', 'Delhi'),
             (2, 'E-502', 'Meera Nair', 'meera@crons.test', '700.00', 'ACTIVE', 1, '2026-10-01', 'Kerala', 'Kerala')");
         $this->empAId = 1;
-        $this->empBId = 2;
 
         $this->pdo->exec("INSERT INTO employee_salary_history (employee_id, daily_paise, effective_from) VALUES (1, 80000, '2026-10-01'), (2, 70000, '2026-10-01')");
 

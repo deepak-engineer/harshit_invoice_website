@@ -194,7 +194,7 @@ final class SiteService
         if ($this->siteRepo->siteCodeExists($code)) {
             throw new ApiException(409, 'DUPLICATE_SITE_CODE', "Branch code '{$code}' already exists.");
         }
-        if (isset($input['team_id']) && $input['team_id'] !== null && !$this->siteRepo->teamExists((int)$input['team_id'])) {
+        if (isset($input['team_id']) && !$this->siteRepo->teamExists((int)$input['team_id'])) {
             throw new ApiException(404, 'TEAM_NOT_FOUND', 'Target team not found.');
         }
 
@@ -226,7 +226,7 @@ final class SiteService
         if ($this->siteRepo->siteCodeExists($code, $siteId)) {
             throw new ApiException(409, 'DUPLICATE_SITE_CODE', "Branch code '{$code}' already exists.");
         }
-        if (isset($input['team_id']) && $input['team_id'] !== null && !$this->siteRepo->teamExists((int)$input['team_id'])) {
+        if (isset($input['team_id']) && !$this->siteRepo->teamExists((int)$input['team_id'])) {
             throw new ApiException(404, 'TEAM_NOT_FOUND', 'Target team not found.');
         }
 
@@ -275,8 +275,8 @@ final class SiteService
     ): array {
         $targetType = (string)$input['target_type'];
         $mode = (string)$input['mode'];
-        $targetEmployeeId = isset($input['employee_id']) && $input['employee_id'] !== null ? (int)$input['employee_id'] : null;
-        $targetTeamId = isset($input['team_id']) && $input['team_id'] !== null ? (int)$input['team_id'] : null;
+        $targetEmployeeId = isset($input['employee_id']) ? (int)$input['employee_id'] : null;
+        $targetTeamId = isset($input['team_id']) ? (int)$input['team_id'] : null;
 
         $targetEmployee = null;
         if ($targetType === 'employee') {
@@ -308,7 +308,9 @@ final class SiteService
             );
         }
 
-        $resolved = $this->siteRepo->resolveBulkAssignTargets($siteIds, $branchCodes, $filter);
+        $typedSiteIds = array_values(array_map('intval', $siteIds));
+        $typedBranchCodes = array_values(array_map('strval', $branchCodes));
+        $resolved = $this->siteRepo->resolveBulkAssignTargets($typedSiteIds, $typedBranchCodes, $filter);
         $sortedIds = $resolved['site_ids'];
         $failed = $resolved['failed'];
         $skipped = [];
@@ -571,7 +573,7 @@ final class SiteService
         }
 
         $useFirstCheckin = !empty($input['use_first_checkin']);
-        $radius = isset($input['geofence_radius']) && $input['geofence_radius'] !== null
+        $radius = isset($input['geofence_radius'])
             ? (int)$input['geofence_radius']
             : null;
 
@@ -584,7 +586,7 @@ final class SiteService
             $lng = (float)$suggestion['lng'];
             $verificationMethod = 'first_checkin';
         } else {
-            if (!isset($input['latitude']) || $input['latitude'] === null || !isset($input['longitude']) || $input['longitude'] === null) {
+            if (!isset($input['latitude']) || !isset($input['longitude'])) {
                 throw new ApiException(
                     422,
                     'VALIDATION_ERROR',

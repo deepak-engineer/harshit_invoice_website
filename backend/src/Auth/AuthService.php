@@ -490,9 +490,8 @@ final class AuthService
         $this->rateLimiter->clear($emailScope);
 
         if ($platform === 'mobile') {
-            if ($deviceId !== null && trim($deviceId) !== '') {
-                $this->repo->recordEmployeeLoginDevice($empId, trim($deviceId));
-            }
+            $trimmedDevice = trim($deviceId);
+            $this->repo->recordEmployeeLoginDevice($empId, $trimmedDevice);
             $nowUtc = new DateTimeImmutable('now', new DateTimeZone('UTC'));
             $refresh = $this->tokens->generateOpaqueRefreshToken();
             $refreshExpires = $nowUtc->modify('+' . TokenService::REFRESH_TTL_SECONDS . ' seconds')->format('Y-m-d H:i:s');
@@ -500,7 +499,7 @@ final class AuthService
                 'employee',
                 $empId,
                 'mobile',
-                (string)$deviceId,
+                $trimmedDevice,
                 $appVersion,
                 TokenService::generateUuidV4(),
                 $refresh['hash'],
@@ -686,6 +685,9 @@ final class AuthService
         ];
     }
 
+    /**
+     * @return array<string, mixed>
+     */
     public function changeAdminPassword(AuthContext $actor, string $currentPassword, string $newPassword): array
     {
         if (!$actor->isAdmin() || $actor->userId === null) {

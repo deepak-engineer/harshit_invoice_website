@@ -67,7 +67,9 @@ final class TokenAndDeviceSessionTest extends TestCase
         $this->assertSame(900, $tokens1['expires_in']);
         $this->assertSame(5184000, $tokens1['refresh_expires_in']);
 
-        $storedRow = $this->pdo->query('SELECT * FROM device_sessions')->fetch();
+        $storedStmt = $this->pdo->query('SELECT * FROM device_sessions');
+        $this->assertNotFalse($storedStmt);
+        $storedRow = $storedStmt->fetch();
         $this->assertSame('android-pixel-001', $storedRow['device_id']);
         $this->assertSame('1.0.0', $storedRow['app_version']);
         $this->assertNotSame($tokens1['refresh_token'], $storedRow['refresh_token_hash']);
@@ -110,7 +112,9 @@ final class TokenAndDeviceSessionTest extends TestCase
         ], '', [], '10.0.0.1'));
         $this->assertSame(401, $refreshAfterReuse->statusCode);
 
-        $auditCount = (int)$this->pdo->query("SELECT COUNT(*) FROM audit_logs WHERE action = 'AUTH_REFRESH_REUSE_DETECTED'")->fetchColumn();
+        $auditStmt = $this->pdo->query("SELECT COUNT(*) FROM audit_logs WHERE action = 'AUTH_REFRESH_REUSE_DETECTED'");
+        $this->assertNotFalse($auditStmt);
+        $auditCount = (int)$auditStmt->fetchColumn();
         $this->assertSame(1, $auditCount);
     }
 
@@ -140,7 +144,9 @@ final class TokenAndDeviceSessionTest extends TestCase
         $this->assertSame(200, $sessCheck1->statusCode);
 
         // Two platform rows exist in admin_sessions (1 web + 1 mobile)
-        $platforms = $this->pdo->query("SELECT platform FROM admin_sessions WHERE admin_id = 1 AND revoked_at IS NULL ORDER BY platform")->fetchAll(PDO::FETCH_COLUMN);
+        $platformStmt = $this->pdo->query("SELECT platform FROM admin_sessions WHERE admin_id = 1 AND revoked_at IS NULL ORDER BY platform");
+        $this->assertNotFalse($platformStmt);
+        $platforms = $platformStmt->fetchAll(PDO::FETCH_COLUMN);
         $this->assertSame(['mobile', 'web'], $platforms);
 
         // Second mobile login replaces mobile token 1 while keeping web session active
@@ -158,7 +164,9 @@ final class TokenAndDeviceSessionTest extends TestCase
         ], '10.0.0.2'));
         $this->assertSame(401, $oldMobCheck->statusCode);
 
-        $webActive = $this->pdo->query("SELECT COUNT(*) FROM admin_sessions WHERE admin_id = 1 AND platform = 'web' AND revoked_at IS NULL")->fetchColumn();
+        $webActiveStmt = $this->pdo->query("SELECT COUNT(*) FROM admin_sessions WHERE admin_id = 1 AND platform = 'web' AND revoked_at IS NULL");
+        $this->assertNotFalse($webActiveStmt);
+        $webActive = $webActiveStmt->fetchColumn();
         $this->assertSame(1, (int)$webActive);
 
         // Blocking employee revokes all device_sessions and rejects active Bearer access token immediately

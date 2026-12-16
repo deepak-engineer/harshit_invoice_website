@@ -49,6 +49,9 @@ final class TeamRepository
         return $items;
     }
 
+    /**
+     * @return array<string, mixed>|null
+     */
     public function findTeamSummary(int $teamId, string $todayIst): ?array
     {
         $stmt = $this->pdo->prepare(

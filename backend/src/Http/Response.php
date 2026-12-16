@@ -20,6 +20,9 @@ final class Response
     ) {
     }
 
+    /**
+     * @param array<string, string> $headers
+     */
     public static function ok(mixed $data, array $headers = []): self
     {
         return new self(200, $data, $headers);
@@ -35,6 +38,9 @@ final class Response
         return new self($statusCode, $rawContent, $headers, true);
     }
 
+    /**
+     * @param array<string, string> $headers
+     */
     public static function created(mixed $data, array $headers = []): self
     {
         return new self(201, $data, $headers);

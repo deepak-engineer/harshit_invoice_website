@@ -23,6 +23,9 @@ final class LocationRepository
         return $this->pdo;
     }
 
+    /**
+     * @return array<string, mixed>|null
+     */
     public function findEmployeeBasic(int $employeeId): ?array
     {
         $stmt = $this->pdo->prepare(
@@ -34,6 +37,9 @@ final class LocationRepository
         return $row ?: null;
     }
 
+    /**
+     * @return array<string, mixed>|null
+     */
     public function findOpenAttendanceForEmployee(int $employeeId): ?array
     {
         $stmt = $this->pdo->prepare(
@@ -197,7 +203,7 @@ final class LocationRepository
 
         $stmt = $this->pdo->prepare($sql);
         $stmt->execute($params);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return array_values($stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 
     /**

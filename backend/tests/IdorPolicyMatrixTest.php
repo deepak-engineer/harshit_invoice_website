@@ -98,6 +98,10 @@ final class IdorPolicyMatrixTest extends TestCase
         $this->pdo->exec("INSERT INTO invoices (invoice_no, invoice_date, total_amount, status) VALUES ('2026-2027-ABC', '{$monthDate}', 12000.00, 'PENDING')");
     }
 
+    /**
+     * @param array<string, mixed>|null $body
+     * @param array<string, mixed> $query
+     */
     private function callApi(?string $token, string $method, string $path, ?array $body = null, array $query = []): int
     {
         $headers = $token !== null ? ['authorization' => "Bearer {$token}"] : [];
@@ -115,6 +119,7 @@ final class IdorPolicyMatrixTest extends TestCase
         // Profile
         $this->assertSame(200, $this->callApi($this->tokenEmpA, 'GET', "/employees/{$this->empAId}"));
         $this->assertSame(403, $this->callApi($this->tokenEmpA, 'GET', "/employees/{$this->empBId}"));
+        $this->assertSame(403, $this->callApi($this->tokenEmpB, 'GET', "/employees/{$this->empAId}"));
         $this->assertSame(200, $this->callApi($this->tokenAdmin, 'GET', "/employees/{$this->empBId}"));
 
         // Attendance

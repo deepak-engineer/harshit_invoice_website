@@ -18,6 +18,9 @@ final class WorkforceRepository
     {
     }
 
+    /**
+     * @return array<string, mixed>|null
+     */
     public function findEmployeeWithSites(int $employeeId): ?array
     {
         $stmt = $this->pdo->prepare(
@@ -132,6 +135,9 @@ final class WorkforceRepository
         return ['items' => $items, 'total' => $total];
     }
 
+    /**
+     * @return array<string, mixed>|null
+     */
     public function getSalaryReport(int $employeeId, string $yearMonth): ?array
     {
         $empStmt = $this->pdo->prepare('SELECT id, name, daily_salary FROM employees WHERE id = ?');
@@ -245,6 +251,9 @@ final class WorkforceRepository
         return ['items' => $items, 'total' => $total];
     }
 
+    /**
+     * @return array<string, mixed>|null
+     */
     public function findExpenseById(int $expenseId): ?array
     {
         $stmt = $this->pdo->prepare(
@@ -260,6 +269,9 @@ final class WorkforceRepository
         return $row ? $this->mapExpense($row) : null;
     }
 
+    /**
+     * @return array<string, mixed>
+     */
     public function createExpense(
         int $employeeId,
         string $category,
@@ -302,6 +314,9 @@ final class WorkforceRepository
         return $stmt->rowCount() > 0;
     }
 
+    /**
+     * @return array<string, mixed>|null
+     */
     public function findEmployeeLatestLocation(int $employeeId): ?array
     {
         $empStmt = $this->pdo->prepare('SELECT id FROM employees WHERE id = ?');
@@ -384,7 +399,8 @@ final class WorkforceRepository
             $stmt->bindValue(3, $offset, PDO::PARAM_INT);
             $stmt->execute();
         } else {
-            $total = (int)$this->pdo->query('SELECT COUNT(*) FROM security_forms')->fetchColumn();
+            $countStmt = $this->pdo->query('SELECT COUNT(*) FROM security_forms');
+            $total = $countStmt !== false ? (int)$countStmt->fetchColumn() : 0;
             $stmt = $this->pdo->prepare(
                 'SELECT id, employee_id, uuid, branch_code, address, state, section_configs, created_at
                  FROM security_forms ORDER BY created_at DESC LIMIT ? OFFSET ?'
@@ -401,6 +417,9 @@ final class WorkforceRepository
         return ['items' => $items, 'total' => $total];
     }
 
+    /**
+     * @return array<string, mixed>|null
+     */
     public function findSecurityFormById(int $formId): ?array
     {
         $stmt = $this->pdo->prepare(
@@ -412,6 +431,10 @@ final class WorkforceRepository
         return $row ? $this->mapSecurityForm($row) : null;
     }
 
+    /**
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
+     */
     public function createSecurityForm(?int $ownerEmployeeId, string $uuid, array $data): array
     {
         $now = (new DateTimeImmutable('now', new DateTimeZone('UTC')))->format('Y-m-d H:i:s');
@@ -433,6 +456,9 @@ final class WorkforceRepository
         return $this->findSecurityFormById($formId) ?? [];
     }
 
+    /**
+     * @param array<string, mixed> $data
+     */
     public function updateSecurityForm(int $formId, array $data): void
     {
         $this->pdo->prepare(
@@ -457,7 +483,8 @@ final class WorkforceRepository
      */
     public function listInvoices(int $limit, int $offset): array
     {
-        $total = (int)$this->pdo->query('SELECT COUNT(*) FROM invoices')->fetchColumn();
+        $countStmt = $this->pdo->query('SELECT COUNT(*) FROM invoices');
+        $total = $countStmt !== false ? (int)$countStmt->fetchColumn() : 0;
         $stmt = $this->pdo->prepare(
             'SELECT i.id, i.invoice_no, i.invoice_date, c.name AS client_name, i.site_id, i.total_amount, i.status
              FROM invoices i
@@ -495,19 +522,24 @@ final class WorkforceRepository
              FROM admin_users ORDER BY id ASC'
         );
         $items = [];
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $items[] = [
-                'id' => (int)$row['id'],
-                'username' => (string)$row['username'],
-                'is_super_admin' => (int)$row['is_super_admin'] === 1,
-                'is_active' => (int)$row['is_active'] === 1,
-                'must_change_password' => (int)$row['must_change_password'] === 1,
-                'created_at' => $row['created_at'],
-            ];
+        if ($stmt !== false) {
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $items[] = [
+                    'id' => (int)$row['id'],
+                    'username' => (string)$row['username'],
+                    'is_super_admin' => (int)$row['is_super_admin'] === 1,
+                    'is_active' => (int)$row['is_active'] === 1,
+                    'must_change_password' => (int)$row['must_change_password'] === 1,
+                    'created_at' => $row['created_at'],
+                ];
+            }
         }
         return $items;
     }
 
+    /**
+     * @param array<string, mixed> $data
+     */
     private function replaceSecurityFormItems(int $formId, array $data): void
     {
         $this->pdo->prepare('DELETE FROM security_form_items WHERE form_id = ?')->execute([$formId]);
@@ -536,6 +568,10 @@ final class WorkforceRepository
         }
     }
 
+    /**
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
     private function mapExpense(array $row): array
     {
         return [
@@ -555,6 +591,10 @@ final class WorkforceRepository
         ];
     }
 
+    /**
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
     private function mapSecurityForm(array $row): array
     {
         $configs = json_decode((string)($row['section_configs'] ?? '{}'), true);

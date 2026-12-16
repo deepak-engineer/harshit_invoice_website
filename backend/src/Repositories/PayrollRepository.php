@@ -116,6 +116,9 @@ final class PayrollRepository
         ]);
     }
 
+    /**
+     * @return array<string, mixed>|null
+     */
     public function findPeriod(string $yearMonth): ?array
     {
         $stmt = $this->pdo->prepare(
@@ -158,6 +161,9 @@ final class PayrollRepository
         $stmt->execute(['OPEN', $utcNow, $adminId, $utcNow, $yearMonth]);
     }
 
+    /**
+     * @return array<string, mixed>|null
+     */
     public function findEmployeeRow(int $employeeId): ?array
     {
         $stmt = $this->pdo->prepare(
@@ -190,7 +196,7 @@ final class PayrollRepository
             );
         }
 
-        return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
+        return $stmt ? array_values($stmt->fetchAll(PDO::FETCH_ASSOC)) : [];
     }
 
     /**

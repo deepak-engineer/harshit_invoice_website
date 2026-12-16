@@ -9,6 +9,9 @@ namespace App\Security;
  */
 final class HttpSecurity
 {
+    /**
+     * @param array<string, mixed> $server
+     */
     public static function isHttps(array $server = []): bool
     {
         $srv = $server ?: $_SERVER;
@@ -45,6 +48,9 @@ final class HttpSecurity
         return array_values(array_unique($origins));
     }
 
+    /**
+     * @param array<int, string>|null $allowedOrigins
+     */
     public static function isOriginAllowed(string $origin, ?array $allowedOrigins = null): bool
     {
         $normalized = rtrim(trim($origin), '/');
@@ -95,6 +101,8 @@ final class HttpSecurity
 
     /**
      * Apply strict CORS policy; rejects untrusted browser Origins on preflight or mutations.
+     *
+     * @param array<int, string>|null $allowedOrigins
      */
     public static function enforceCors(?array $allowedOrigins = null): void
     {

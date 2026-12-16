@@ -31,8 +31,10 @@ final class AppSettingsRepository
         $map = [];
         try {
             $stmt = $this->pdo->query('SELECT setting_key, setting_value FROM app_settings');
-            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-                $map[(string)$row['setting_key']] = (string)$row['setting_value'];
+            if ($stmt !== false) {
+                foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                    $map[(string)$row['setting_key']] = (string)$row['setting_value'];
+                }
             }
         } catch (\Throwable $e) {
             // Fall back safely to env/defaults if settings table not yet seeded

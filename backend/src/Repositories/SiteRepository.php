@@ -63,6 +63,9 @@ final class SiteRepository
         $ins->execute([(string)$max, $now]);
     }
 
+    /**
+     * @return array<string, mixed>|null
+     */
     public function findEmployeeMeta(int $employeeId): ?array
     {
         $stmt = $this->pdo->prepare(
@@ -95,6 +98,9 @@ final class SiteRepository
         return (int)$stmt->fetchColumn();
     }
 
+    /**
+     * @return array<string, mixed>|null
+     */
     public function findActiveClaimantForSite(int $siteId): ?array
     {
         $stmt = $this->pdo->prepare(
@@ -134,6 +140,9 @@ final class SiteRepository
         $stmt->execute([$utcNow, $siteId]);
     }
 
+    /**
+     * @return array<string, mixed>|null
+     */
     public function findSiteWithClaimContext(
         int $siteId,
         ?int $actingEmployeeId = null,
@@ -489,7 +498,7 @@ final class SiteRepository
              ORDER BY id ASC{$lockSuffix}"
         );
         $stmt->execute($sortedSiteIds);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return array_values($stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 
     public function markSiteLocationVerifiedInPlace(int $siteId): void
@@ -726,7 +735,7 @@ final class SiteRepository
             'longitude' => $row['longitude'] !== null ? (float)$row['longitude'] : null,
             'geofence_radius' => $row['geofence_radius'] !== null ? (int)$row['geofence_radius'] : null,
             'location_status' => (string)($row['location_status'] ?? 'UNVERIFIED'),
-            'geocode_confidence' => isset($row['geocode_confidence']) && $row['geocode_confidence'] !== null
+            'geocode_confidence' => isset($row['geocode_confidence'])
                 ? round((float)$row['geocode_confidence'], 3)
                 : null,
             'geocode_status' => (string)($row['geocode_status'] ?? 'NONE'),
@@ -744,6 +753,10 @@ final class SiteRepository
 
     /**
      * Update an employee's effective picking eligibility cleanly using Money conversion compatibility.
+     *
+     * @param array<string, mixed> $empRow
+     * @param list<array<string, mixed>> $sites
+     * @return array<string, mixed>
      */
     public function formatEmployeeProfile(array $empRow, array $sites, int $maxActiveSites): array
     {

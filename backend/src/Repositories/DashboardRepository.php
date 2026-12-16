@@ -17,38 +17,47 @@ final class DashboardRepository
 
     public function countActiveEmployees(): int
     {
-        return (int)$this->pdo->query(
+        return $this->queryInt(
             "SELECT COUNT(*) FROM employees WHERE status = 'ACTIVE' AND COALESCE(is_active, 1) = 1"
-        )->fetchColumn();
+        );
     }
 
     public function countPendingExpenses(): int
     {
-        return (int)$this->pdo->query("SELECT COUNT(*) FROM expenses WHERE status = 'PENDING'")->fetchColumn();
+        return $this->queryInt("SELECT COUNT(*) FROM expenses WHERE status = 'PENDING'");
     }
 
     public function countUnverifiedSites(): int
     {
-        return (int)$this->pdo->query(
+        return $this->queryInt(
             "SELECT COUNT(*) FROM sites WHERE status = 'ACTIVE' AND COALESCE(location_status, 'UNVERIFIED') != 'VERIFIED'"
-        )->fetchColumn();
+        );
     }
 
     public function countUnassignedSites(): int
     {
-        return (int)$this->pdo->query(
+        return $this->queryInt(
             "SELECT COUNT(*)
              FROM sites s
              LEFT JOIN employee_sites es ON es.site_id = s.id AND es.released_at IS NULL
              WHERE s.status = 'ACTIVE' AND es.id IS NULL"
-        )->fetchColumn();
+        );
     }
 
     public function countPendingReviewAttendance(): int
     {
-        return (int)$this->pdo->query(
+        return $this->queryInt(
             "SELECT COUNT(*) FROM attendance WHERE status = 'PENDING_REVIEW'"
-        )->fetchColumn();
+        );
+    }
+
+    private function queryInt(string $sql): int
+    {
+        $stmt = $this->pdo->query($sql);
+        if ($stmt === false) {
+            return 0;
+        }
+        return (int)$stmt->fetchColumn();
     }
 
     /**

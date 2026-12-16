@@ -106,7 +106,9 @@ final class SiteAndTeamServiceTest extends TestCase
         $claimB = $this->siteService->claimSite($this->empBId, (int)$sOpen['id']);
         $this->assertTrue($claimB['site']['is_claimed_by_me']);
 
-        $historyCount = (int)$this->pdo->query("SELECT COUNT(*) FROM employee_sites WHERE site_id = {$sOpen['id']}")->fetchColumn();
+        $histStmt = $this->pdo->query("SELECT COUNT(*) FROM employee_sites WHERE site_id = {$sOpen['id']}");
+        $this->assertNotFalse($histStmt);
+        $historyCount = (int)$histStmt->fetchColumn();
         $this->assertSame(2, $historyCount);
 
         // Released Emp A can no longer check in on released site!
@@ -157,8 +159,12 @@ final class SiteAndTeamServiceTest extends TestCase
         $this->pdo->commit();
 
         // Pre-claim BR-0001 & BR-0002 to Emp B
-        $id1 = (int)$this->pdo->query("SELECT id FROM sites WHERE code = 'BR-0001'")->fetchColumn();
-        $id2 = (int)$this->pdo->query("SELECT id FROM sites WHERE code = 'BR-0002'")->fetchColumn();
+        $id1Stmt = $this->pdo->query("SELECT id FROM sites WHERE code = 'BR-0001'");
+        $this->assertNotFalse($id1Stmt);
+        $id1 = (int)$id1Stmt->fetchColumn();
+        $id2Stmt = $this->pdo->query("SELECT id FROM sites WHERE code = 'BR-0002'");
+        $this->assertNotFalse($id2Stmt);
+        $id2 = (int)$id2Stmt->fetchColumn();
         $this->siteService->claimSite($this->empBId, $id1);
         $this->siteService->claimSite($this->empBId, $id2);
 
@@ -188,10 +194,14 @@ final class SiteAndTeamServiceTest extends TestCase
         $this->assertSame(1, $res2['assigned']);
         $this->assertCount(1, $res2['failed']);
         $this->assertSame('MISSING-999', $res2['failed'][0]['identifier']);
-        $this->assertSame($this->empAId, $this->siteRepo->findActiveClaimantForSite($id1)['employee_id']);
+        $claimant1 = $this->siteRepo->findActiveClaimantForSite($id1);
+        $this->assertIsArray($claimant1);
+        $this->assertSame($this->empAId, $claimant1['employee_id']);
 
         // Audit logs recorded per chunk + bulk runs
-        $auditChunks = (int)$this->pdo->query("SELECT COUNT(*) FROM audit_logs WHERE action = 'SITES_BULK_ASSIGNED'")->fetchColumn();
+        $auditChunkStmt = $this->pdo->query("SELECT COUNT(*) FROM audit_logs WHERE action = 'SITES_BULK_ASSIGNED'");
+        $this->assertNotFalse($auditChunkStmt);
+        $auditChunks = (int)$auditChunkStmt->fetchColumn();
         $this->assertSame(6, $auditChunks);
     }
 

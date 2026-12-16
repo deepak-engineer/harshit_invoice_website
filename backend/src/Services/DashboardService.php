@@ -81,8 +81,8 @@ final class DashboardService
                 'unverified_sites' => $unverifiedSites,
                 'unassigned_sites' => $unassignedSites,
                 'missing_holidays' => $missingHolidays,
-                'missing_holidays_year' => $missingHolidays ? (int)($holidayAlert['target_year'] ?? 0) : null,
-                'missing_holidays_message' => $missingHolidays ? (string)($holidayAlert['message'] ?? '') : null,
+                'missing_holidays_year' => $missingHolidays ? (int)$holidayAlert['target_year'] : null,
+                'missing_holidays_message' => $missingHolidays ? (string)$holidayAlert['message'] : null,
             ],
             'locations_snapshot' => [
                 'tracked_count' => (int)($locPayload['total'] ?? 0),

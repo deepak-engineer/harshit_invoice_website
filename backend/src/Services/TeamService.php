@@ -44,17 +44,17 @@ final class TeamService
             throw new ApiException(409, 'DUPLICATE_TEAM_NAME', "Team '{$name}' already exists.");
         }
 
-        $leadId = isset($input['lead_employee_id']) && $input['lead_employee_id'] !== null
+        $leadId = isset($input['lead_employee_id'])
             ? (int)$input['lead_employee_id']
             : null;
         if ($leadId !== null && !$this->teamRepo->employeeExists($leadId)) {
             throw new ApiException(404, 'EMPLOYEE_NOT_FOUND', 'Team lead employee not found.');
         }
 
-        $state = isset($input['state']) && $input['state'] !== null && trim((string)$input['state']) !== ''
+        $state = isset($input['state']) && trim((string)$input['state']) !== ''
             ? trim((string)$input['state'])
             : null;
-        $siteId = isset($input['site_id']) && $input['site_id'] !== null ? (int)$input['site_id'] : null;
+        $siteId = isset($input['site_id']) ? (int)$input['site_id'] : null;
 
         $pdo = $this->teamRepo->pdo();
         $startedTx = !$pdo->inTransaction();
@@ -106,17 +106,17 @@ final class TeamService
             throw new ApiException(409, 'DUPLICATE_TEAM_NAME', "Team '{$name}' already exists.");
         }
 
-        $leadId = isset($input['lead_employee_id']) && $input['lead_employee_id'] !== null
+        $leadId = isset($input['lead_employee_id'])
             ? (int)$input['lead_employee_id']
             : null;
         if ($leadId !== null && !$this->teamRepo->employeeExists($leadId)) {
             throw new ApiException(404, 'EMPLOYEE_NOT_FOUND', 'Team lead employee not found.');
         }
 
-        $state = isset($input['state']) && $input['state'] !== null && trim((string)$input['state']) !== ''
+        $state = isset($input['state']) && trim((string)$input['state']) !== ''
             ? trim((string)$input['state'])
             : null;
-        $siteId = isset($input['site_id']) && $input['site_id'] !== null ? (int)$input['site_id'] : null;
+        $siteId = isset($input['site_id']) ? (int)$input['site_id'] : null;
 
         $pdo = $this->teamRepo->pdo();
         $startedTx = !$pdo->inTransaction();

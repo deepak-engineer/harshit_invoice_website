@@ -56,7 +56,7 @@ final class PasswordHasher
     {
         if ($storedHash === null || $storedHash === '' || !self::isRecognizedHash($storedHash)) {
             // Run dummy verification to avoid user/non-hash timing leakage
-            password_verify($plainPassword, '$2y$12$invalidinvalidinvalidinvaliugn0V0h5z4I1p5xP5f4T5Y7O2R5x9K');
+            $_dummy = password_verify($plainPassword, '$2y$12$invalidinvalidinvalidinvaliugn0V0h5z4I1p5xP5f4T5Y7O2R5x9K');
             return false;
         }
 
@@ -80,7 +80,7 @@ final class PasswordHasher
         }
 
         $info = password_get_info($value);
-        return ($info['algo'] ?? null) !== null && ($info['algoName'] ?? 'unknown') !== 'unknown';
+        return $info['algo'] !== null && $info['algoName'] !== 'unknown';
     }
 
     /**

@@ -8,8 +8,9 @@ backend/public/api/.env
 .phpunit.cache/
 test_mail.php
 
-# PHP Composer vendor (reproduced deterministically from backend/composer.lock)
+# PHP Composer vendor & PHPStan cache (reproduced deterministically from backend/composer.lock)
 backend/vendor/
+backend/.phpstan-cache/
 
 # Node workspaces, Web & packages
 node_modules/

@@ -83,7 +83,9 @@ final class ContractAndPipelineTest extends TestCase
         $this->assertSame(201, $replay->statusCode);
         $this->assertSame('true', $replay->headers['X-Idempotent-Replay'] ?? null);
         $this->assertSame($first->payload['id'], $replay->payload['id']);
-        $count = (int)$this->pdo->query('SELECT COUNT(*) FROM expenses')->fetchColumn();
+        $stmt = $this->pdo->query('SELECT COUNT(*) FROM expenses');
+        $this->assertNotFalse($stmt);
+        $count = (int)$stmt->fetchColumn();
         $this->assertSame(1, $count);
 
         // Reuse same key with DIFFERENT payload -> 409 IDEMPOTENCY_CONFLICT

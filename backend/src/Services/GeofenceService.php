@@ -56,8 +56,8 @@ final class GeofenceService
         $radiusMeters = $rawRadius > 0 ? $rawRadius : self::DEFAULT_RADIUS_METERS;
         $locationStatus = strtoupper((string)($site['location_status'] ?? 'UNVERIFIED'));
 
-        $siteLat = isset($site['latitude']) && $site['latitude'] !== null ? (float)$site['latitude'] : null;
-        $siteLng = isset($site['longitude']) && $site['longitude'] !== null ? (float)$site['longitude'] : null;
+        $siteLat = isset($site['latitude']) ? (float)$site['latitude'] : null;
+        $siteLng = isset($site['longitude']) ? (float)$site['longitude'] : null;
 
         $flags = [];
         $geofenceSkipped = ($locationStatus !== 'VERIFIED') || $siteLat === null || $siteLng === null;

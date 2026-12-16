@@ -268,10 +268,14 @@ final class AttendanceServiceTest extends TestCase
         );
         $this->assertSame('PRESENT', $reviewed['status']);
 
-        $boundNow = (string)$this->pdo->query("SELECT bound_device_id FROM employees WHERE id = {$this->empAId}")->fetchColumn();
+        $boundStmt = $this->pdo->query("SELECT bound_device_id FROM employees WHERE id = {$this->empAId}");
+        $this->assertNotFalse($boundStmt);
+        $boundNow = (string)$boundStmt->fetchColumn();
         $this->assertSame('dev-replacement', $boundNow);
 
-        $auditCount = (int)$this->pdo->query("SELECT COUNT(*) FROM audit_logs WHERE action IN ('ATTENDANCE_REVIEWED', 'EMPLOYEE_DEVICE_APPROVED')")->fetchColumn();
+        $auditStmt = $this->pdo->query("SELECT COUNT(*) FROM audit_logs WHERE action IN ('ATTENDANCE_REVIEWED', 'EMPLOYEE_DEVICE_APPROVED')");
+        $this->assertNotFalse($auditStmt);
+        $auditCount = (int)$auditStmt->fetchColumn();
         $this->assertSame(2, $auditCount);
     }
 
@@ -319,10 +323,14 @@ final class AttendanceServiceTest extends TestCase
         $closedCount = $this->service->closeStaleOpenRecords($cronUtc);
 
         $this->assertSame(2, $closedCount);
-        $aug15Statuses = $this->pdo->query("SELECT status FROM attendance WHERE attendance_date = '2026-08-15'")->fetchAll(PDO::FETCH_COLUMN);
+        $aug15Stmt = $this->pdo->query("SELECT status FROM attendance WHERE attendance_date = '2026-08-15'");
+        $this->assertNotFalse($aug15Stmt);
+        $aug15Statuses = $aug15Stmt->fetchAll(PDO::FETCH_COLUMN);
         $this->assertSame(['PENDING_REVIEW', 'PENDING_REVIEW'], $aug15Statuses);
 
-        $aug16Status = $this->pdo->query("SELECT status FROM attendance WHERE attendance_date = '2026-08-16'")->fetchColumn();
+        $aug16Stmt = $this->pdo->query("SELECT status FROM attendance WHERE attendance_date = '2026-08-16'");
+        $this->assertNotFalse($aug16Stmt);
+        $aug16Status = $aug16Stmt->fetchColumn();
         $this->assertSame('OPEN', $aug16Status);
     }
 
@@ -364,7 +372,9 @@ final class AttendanceServiceTest extends TestCase
         $res = $auth->verifyEmployeeOtp('alice@example.com', '123456', 'mobile', 'android-hw-pixel8', '1.0.0', '127.0.0.1', false);
         $this->assertTrue($res['authenticated']);
 
-        $bound = (string)$this->pdo->query("SELECT bound_device_id FROM employees WHERE id = {$this->empAId}")->fetchColumn();
+        $boundFirstStmt = $this->pdo->query("SELECT bound_device_id FROM employees WHERE id = {$this->empAId}");
+        $this->assertNotFalse($boundFirstStmt);
+        $bound = (string)$boundFirstStmt->fetchColumn();
         $this->assertSame('android-hw-pixel8', $bound);
 
         // Subsequent mobile login from new device sets pending_device_id without replacing bound_device_id
@@ -372,7 +382,10 @@ final class AttendanceServiceTest extends TestCase
             ->execute([$this->empAId, 'alice@example.com', PasswordHasher::hash('654321'), $expUtc]);
         $auth->verifyEmployeeOtp('alice@example.com', '654321', 'mobile', 'android-hw-samsung', '1.0.0', '127.0.0.1', false);
 
-        $row = $this->pdo->query("SELECT bound_device_id, pending_device_id FROM employees WHERE id = {$this->empAId}")->fetch(PDO::FETCH_ASSOC);
+        $rowStmt = $this->pdo->query("SELECT bound_device_id, pending_device_id FROM employees WHERE id = {$this->empAId}");
+        $this->assertNotFalse($rowStmt);
+        $row = $rowStmt->fetch(PDO::FETCH_ASSOC);
+        $this->assertIsArray($row);
         $this->assertSame('android-hw-pixel8', $row['bound_device_id']);
         $this->assertSame('android-hw-samsung', $row['pending_device_id']);
     }

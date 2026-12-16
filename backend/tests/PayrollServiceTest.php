@@ -182,7 +182,9 @@ final class PayrollServiceTest extends TestCase
         }
 
         // Resolve pending review via admin review -> PRESENT (adds Rs 500 = 50000 paise)
-        $pendingId = (int)$this->pdo->query("SELECT id FROM attendance WHERE attendance_date = '2026-08-05'")->fetchColumn();
+        $pendingStmt = $this->pdo->query("SELECT id FROM attendance WHERE attendance_date = '2026-08-05'");
+        $this->assertNotFalse($pendingStmt);
+        $pendingId = (int)$pendingStmt->fetchColumn();
         $this->attendance->reviewRecord($pendingId, 'PRESENT', 'Verified late check-in', $this->regularAdminId);
 
         // Lock month succeeds! Default flat half-day = 30000 paise -> 50000 + 30000 + 50000 = 130000 paise

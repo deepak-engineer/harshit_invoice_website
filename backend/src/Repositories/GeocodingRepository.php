@@ -23,6 +23,9 @@ final class GeocodingRepository
         return $this->pdo;
     }
 
+    /**
+     * @return array<string, mixed>|null
+     */
     public function findCache(string $queryHash, string $utcNow): ?array
     {
         $stmt = $this->pdo->prepare(
@@ -57,7 +60,7 @@ final class GeocodingRepository
             !empty($entry['found']) ? 1 : 0,
             $entry['lat'],
             $entry['lng'],
-            isset($entry['display_name']) && $entry['display_name'] !== null
+            isset($entry['display_name'])
                 ? mb_substr((string)$entry['display_name'], 0, 500)
                 : null,
             round((float)$entry['confidence'], 3),
@@ -155,7 +158,7 @@ final class GeocodingRepository
                 ? "(latitude IS NULL OR longitude IS NULL) AND status = 'ACTIVE'"
                 : "status = 'ACTIVE' AND location_status = 'UNVERIFIED'";
             $stmt = $this->pdo->query("SELECT id FROM sites WHERE {$where} ORDER BY id ASC");
-            $targetIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+            $targetIds = $stmt !== false ? array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)) : [];
         }
 
         $queued = 0;
@@ -210,7 +213,7 @@ final class GeocodingRepository
         $stmt->bindValue(1, $utcNow);
         $stmt->bindValue(2, $limit, PDO::PARAM_INT);
         $stmt->execute();
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return array_values($stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 
     public function markJobProcessing(int $jobId, string $utcNow): void

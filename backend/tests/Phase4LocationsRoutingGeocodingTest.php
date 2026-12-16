@@ -64,8 +64,12 @@ final class Phase4LocationsRoutingGeocodingTest extends TestCase
         $this->pdo->exec("INSERT INTO employees (emp_id, name, email, daily_salary, status, is_active, joined_on, team_id, state) VALUES
             ('E-401', 'Rohan Sharma', 'rohan@crons.test', '650.00', 'ACTIVE', 1, '2026-10-01', 1, 'Madhya Pradesh'),
             ('E-402', 'Neha Kapoor', 'neha@crons.test', '700.00', 'ACTIVE', 1, '2026-10-01', 1, 'Madhya Pradesh')");
-        $this->empAId = (int)$this->pdo->query("SELECT id FROM employees WHERE emp_id = 'E-401'")->fetchColumn();
-        $this->empBId = (int)$this->pdo->query("SELECT id FROM employees WHERE emp_id = 'E-402'")->fetchColumn();
+        $empAStmt = $this->pdo->query("SELECT id FROM employees WHERE emp_id = 'E-401'");
+        $this->assertNotFalse($empAStmt);
+        $this->empAId = (int)$empAStmt->fetchColumn();
+        $empBStmt = $this->pdo->query("SELECT id FROM employees WHERE emp_id = 'E-402'");
+        $this->assertNotFalse($empBStmt);
+        $this->empBId = (int)$empBStmt->fetchColumn();
 
         $this->pdo->exec(
             "INSERT INTO sites (name, code, address, state, city, status, location_status, geofence_radius)
@@ -83,6 +87,7 @@ final class Phase4LocationsRoutingGeocodingTest extends TestCase
         $mockHttp = new class($requestsLog) implements ExternalHttpClientInterface {
             /** @var list<array{url: string, ua: string}> */
             public array $log;
+            /** @param list<array{url: string, ua: string}> $log */
             public function __construct(array &$log)
             {
                 $this->log = &$log;
@@ -91,7 +96,8 @@ final class Phase4LocationsRoutingGeocodingTest extends TestCase
             {
                 $this->log[] = ['url' => $url, 'ua' => $headers['User-Agent'] ?? ''];
                 parse_str((string)parse_url($url, PHP_URL_QUERY), $qs);
-                $q = strtolower((string)($qs['q'] ?? ''));
+                $rawQ = $qs['q'] ?? '';
+                $q = strtolower(is_string($rawQ) ? $rawQ : '');
 
                 // Long Indian street/building queries return empty; simplified locality centroid "Banmor, Morena, Madhya Pradesh, India" matches!
                 if (str_starts_with($q, 'banmor, morena, madhya pradesh')) {
@@ -103,7 +109,7 @@ final class Phase4LocationsRoutingGeocodingTest extends TestCase
                             'display_name' => 'Banmor, Morena, Madhya Pradesh, India',
                             'class' => 'place',
                             'type' => 'town',
-                        ]]),
+                        ]]) ?: '[]',
                         'headers' => [],
                     ];
                 }
@@ -273,6 +279,7 @@ final class Phase4LocationsRoutingGeocodingTest extends TestCase
         $liveNow = new DateTimeImmutable('2026-12-16 04:10:00', new DateTimeZone('UTC')); // 4 min after last ping -> LIVE
         $live1 = $this->locService->getLiveLocations(1, 'Madhya Pradesh', 'ALL', null, $liveNow);
         $this->assertFalse($live1['not_modified']);
+        $this->assertIsArray($live1['payload']);
         $this->assertSame(1, $live1['payload']['live_count']);
         $this->assertSame('LIVE', $live1['payload']['employees'][0]['live_status']);
         $this->assertEqualsWithDelta(78.1170, $live1['payload']['employees'][0]['lng'], 0.0001);
@@ -284,6 +291,7 @@ final class Phase4LocationsRoutingGeocodingTest extends TestCase
         // At 04:17:00 UTC (11 minutes after 04:06:00Z) status flips to STALE -> ETag changes!
         $liveStale = $this->locService->getLiveLocations(1, 'Madhya Pradesh', 'STALE', $live1['etag'], new DateTimeImmutable('2026-12-16 04:17:00', new DateTimeZone('UTC')));
         $this->assertFalse($liveStale['not_modified']);
+        $this->assertIsArray($liveStale['payload']);
         $this->assertSame(1, $liveStale['payload']['stale_count']);
         $this->assertSame('STALE', $liveStale['payload']['employees'][0]['live_status']);
 
@@ -296,6 +304,7 @@ final class Phase4LocationsRoutingGeocodingTest extends TestCase
         $this->assertCount($trail['simplified_point_count'], $decodedBack);
 
         $auditTrailStmt = $this->pdo->query("SELECT new_value FROM audit_logs WHERE action = 'LOCATION_TRAIL_VIEWED'");
+        $this->assertNotFalse($auditTrailStmt);
         $auditJson = (string)$auditTrailStmt->fetchColumn();
         $this->assertNotEmpty($auditJson);
         $this->assertStringNotContainsString('26.495', $auditJson, 'Audit logs must NEVER record raw GPS coordinates');
@@ -308,7 +317,9 @@ final class Phase4LocationsRoutingGeocodingTest extends TestCase
         $purgeRes = $this->locService->purgeExpiredPings(null, 0, new DateTimeImmutable('2026-12-16 04:07:00', new DateTimeZone('UTC')));
         $this->assertSame(60, $purgeRes['retention_days']);
         $this->assertSame(1, $purgeRes['deleted_pings']);
-        $remainingPings = (int)$this->pdo->query('SELECT COUNT(*) FROM location_pings')->fetchColumn();
+        $pingsStmt = $this->pdo->query('SELECT COUNT(*) FROM location_pings');
+        $this->assertNotFalse($pingsStmt);
+        $remainingPings = (int)$pingsStmt->fetchColumn();
         $this->assertSame(5, $remainingPings);
     }
 
@@ -342,7 +353,7 @@ final class Phase4LocationsRoutingGeocodingTest extends TestCase
                             'summary' => ['distance' => 4250.4, 'duration' => 615.2],
                             'geometry' => '_p~iF~ps|U_ulLnnqC',
                         ]],
-                    ]),
+                    ]) ?: '{}',
                     'headers' => [],
                 ];
             }
@@ -393,7 +404,7 @@ final class Phase4LocationsRoutingGeocodingTest extends TestCase
                     'body' => json_encode([
                         'code' => 'Ok',
                         'routes' => [['distance' => 1850, 'duration' => 300, 'geometry' => '_p~iF~ps|U_seK_seK']],
-                    ]),
+                    ]) ?: '{}',
                     'headers' => [],
                 ];
             }

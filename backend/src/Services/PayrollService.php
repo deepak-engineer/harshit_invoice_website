@@ -51,20 +51,16 @@ final class PayrollService
         }
     }
 
+    /**
+     * @return array<string, mixed>
+     */
     public function getSettings(): array
     {
         return $this->payrollRepo->getSettings();
     }
 
     /**
-     * @param array{
-     *   half_day_rule: string,
-     *   half_day_flat_paise: int,
-     *   half_day_factor_bp: int,
-     *   weekly_off_paid: bool,
-     *   holiday_paid: bool,
-     *   reason?: string
-     * } $input
+     * @param array<string, mixed> $input
      * @return array<string, mixed>
      */
     public function updateSettings(array $input, int $actorAdminId): array
@@ -430,7 +426,7 @@ final class PayrollService
             'period_status' => $isLocked ? 'LOCKED' : 'OPEN',
             'is_locked' => $isLocked,
             'locked_at' => $period['locked_at'] ?? null,
-            'locked_by' => isset($period['locked_by']) && $period['locked_by'] !== null ? (int)$period['locked_by'] : null,
+            'locked_by' => isset($period['locked_by']) ? (int)$period['locked_by'] : null,
             'pending_review_count' => $pendingReviewCount,
             'as_of' => $asOfIst,
             'holiday_alert' => $holidayAlert,
@@ -798,17 +794,17 @@ final class PayrollService
             'status' => (string)$row['status'],
             'check_in_time' => $row['check_in_time'],
             'check_out_time' => $row['check_out_time'],
-            'check_in_lat' => isset($row['check_in_lat']) && $row['check_in_lat'] !== null ? (float)$row['check_in_lat'] : null,
-            'check_in_lng' => isset($row['check_in_lng']) && $row['check_in_lng'] !== null ? (float)$row['check_in_lng'] : null,
-            'check_in_distance' => isset($row['check_in_distance']) && $row['check_in_distance'] !== null ? (float)$row['check_in_distance'] : null,
-            'check_out_lat' => isset($row['check_out_lat']) && $row['check_out_lat'] !== null ? (float)$row['check_out_lat'] : null,
-            'check_out_lng' => isset($row['check_out_lng']) && $row['check_out_lng'] !== null ? (float)$row['check_out_lng'] : null,
-            'check_out_distance' => isset($row['check_out_distance']) && $row['check_out_distance'] !== null ? (float)$row['check_out_distance'] : null,
+            'check_in_lat' => isset($row['check_in_lat']) ? (float)$row['check_in_lat'] : null,
+            'check_in_lng' => isset($row['check_in_lng']) ? (float)$row['check_in_lng'] : null,
+            'check_in_distance' => isset($row['check_in_distance']) ? (float)$row['check_in_distance'] : null,
+            'check_out_lat' => isset($row['check_out_lat']) ? (float)$row['check_out_lat'] : null,
+            'check_out_lng' => isset($row['check_out_lng']) ? (float)$row['check_out_lng'] : null,
+            'check_out_distance' => isset($row['check_out_distance']) ? (float)$row['check_out_distance'] : null,
             'working_minutes' => (int)($row['working_minutes'] ?? 0),
             'earned_salary_paise' => PaiseConverter::fromDecimalString((string)($row['earned_salary'] ?? '0')),
             'client_uuid' => $row['client_uuid'] ?? null,
             'captured_at' => $row['captured_at'] ?? null,
-            'gps_accuracy_m' => isset($row['gps_accuracy_m']) && $row['gps_accuracy_m'] !== null ? (float)$row['gps_accuracy_m'] : null,
+            'gps_accuracy_m' => isset($row['gps_accuracy_m']) ? (float)$row['gps_accuracy_m'] : null,
             'is_mock_location' => isset($row['is_mock_location']) && (int)$row['is_mock_location'] === 1,
             'device_id' => $row['device_id'] ?? null,
             'app_version' => $row['app_version'] ?? null,
@@ -816,7 +812,7 @@ final class PayrollService
             'geofence_skipped' => isset($row['geofence_skipped']) && (int)$row['geofence_skipped'] === 1,
             'review_flags' => $flags,
             'review_reason' => $row['review_reason'] ?? null,
-            'reviewed_by' => isset($row['reviewed_by']) && $row['reviewed_by'] !== null ? (int)$row['reviewed_by'] : null,
+            'reviewed_by' => isset($row['reviewed_by']) ? (int)$row['reviewed_by'] : null,
             'reviewed_at' => $row['reviewed_at'] ?? null,
         ];
     }
