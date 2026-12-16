@@ -20,7 +20,7 @@ export { Skeleton, SkeletonCardGrid, SkeletonTable, SkeletonList } from './Skele
 export interface PageHeaderProps {
   eyebrow?: string;
   title: string;
-  subtitle?: string;
+  subtitle?: React.ReactNode;
   actions?: React.ReactNode;
   icon?: LucideIcon;
 }

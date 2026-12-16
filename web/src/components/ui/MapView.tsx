@@ -22,8 +22,8 @@ export interface MapSiteMarker {
   id: number;
   name: string;
   code: string;
-  latitude: number | string | null;
-  longitude: number | string | null;
+  latitude?: number | string | null;
+  longitude?: number | string | null;
   geofence_radius?: number | string | null;
   location_status?: string | null;
 }

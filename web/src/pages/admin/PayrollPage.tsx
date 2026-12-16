@@ -15,7 +15,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Banner } from '@astryxdesign/core/Banner';
-import { formatINR } from '@crons/shared';
+import { formatINR, type PayrollSummaryEmployee } from '@crons/shared';
 import {
   PageHeader,
   FilterBar,
@@ -26,6 +26,8 @@ import {
   SkeletonCardGrid,
   SkeletonTable,
 } from '../../components/ui/AstryxUI';
+import type { DataTableColumn } from '../../components/ui/DataTable';
+import { extractApiError } from '../../utils/api';
 import { INDIAN_STATES } from '../../utils/indianStates';
 import { usePayrollPage } from '../../features/payroll/hooks/usePayrollPage';
 import { PayrollTotalsStrip } from '../../features/payroll/components/PayrollTotalsStrip';
@@ -35,9 +37,9 @@ import { PayrollSettingsModal } from '../../features/payroll/components/PayrollS
 import { HolidayCsvModal } from '../../features/payroll/components/HolidayCsvModal';
 import { UnlockPeriodModal } from '../../features/payroll/components/UnlockPeriodModal';
 
-const PayrollPage = () => {
+const PayrollPage: React.FC = () => {
   const isSuperAdmin = localStorage.getItem('is_super_admin') === 'true';
-  const [confirmLockOpen, setConfirmLockOpen] = React.useState(false);
+  const [confirmLockOpen, setConfirmLockOpen] = React.useState<boolean>(false);
   const p = usePayrollPage();
 
   const stateOptions = [
@@ -45,7 +47,7 @@ const PayrollPage = () => {
     ...INDIAN_STATES.map((s) => ({ value: s, label: s })),
   ];
 
-  const columns = [
+  const columns: ReadonlyArray<DataTableColumn<PayrollSummaryEmployee>> = [
     {
       key: 'employee',
       header: 'Employee',
@@ -114,7 +116,7 @@ const PayrollPage = () => {
   }
 
   if (p.isError) {
-    return <ErrorState title="Unable to load monthly payroll" message={p.error?.message} onRetry={() => p.refetch()} />;
+    return <ErrorState title="Unable to load monthly payroll" message={extractApiError(p.error)} onRetry={() => p.refetch()} />;
   }
 
   const isLocked = Boolean(p.summary?.is_locked);

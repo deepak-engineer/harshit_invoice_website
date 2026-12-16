@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { z } from 'zod';
 import {
   Plus,
   Search,
@@ -26,23 +27,44 @@ import {
 } from '../components/ui/AstryxUI';
 import api from '../utils/api';
 
-const Dashboard = () => {
-  const [invoices, setInvoices] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState('ALL');
-  const [excelModalOpen, setExcelModalOpen] = useState(false);
-  const [pasteData, setPasteData] = useState('');
+const InvoiceRowSchema = z.object({
+  id: z.coerce.number().int(),
+  invoice_no: z.string().default(''),
+  invoice_date: z.string().default(''),
+  client_name: z.string().nullable().optional(),
+  site_id: z.string().nullable().optional(),
+  total_amount: z.union([z.number(), z.string()]).default(0),
+  status: z.string().nullable().optional(),
+});
+
+type InvoiceRow = z.infer<typeof InvoiceRowSchema>;
+
+interface DraftItem {
+  id: number;
+  description: string;
+  qty: number;
+  rate: number;
+  amount: number;
+  project_site_details: string;
+  client_project: string;
+  site_id: string;
+  location: string;
+}
+
+const Dashboard: React.FC = () => {
+  const [invoices, setInvoices] = useState<InvoiceRow[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [search, setSearch] = useState<string>('');
+  const [filter, setFilter] = useState<string>('ALL');
+  const [excelModalOpen, setExcelModalOpen] = useState<boolean>(false);
+  const [pasteData, setPasteData] = useState<string>('');
   const navigate = useNavigate();
 
-  useEffect(() => {
-    fetchInvoices();
-  }, []);
-
-  const fetchInvoices = async () => {
+  const fetchInvoices = async (): Promise<void> => {
     try {
-      const res = await api.get('/invoices');
-      setInvoices(Array.isArray(res.data) ? res.data : []);
+      const res = await api.get<unknown>('/invoices');
+      const parsed = z.array(InvoiceRowSchema).safeParse(res.data);
+      setInvoices(parsed.success ? parsed.data : []);
     } catch (err) {
       console.error(err);
     } finally {
@@ -50,7 +72,11 @@ const Dashboard = () => {
     }
   };
 
-  const handleDelete = async (id) => {
+  useEffect(() => {
+    fetchInvoices();
+  }, []);
+
+  const handleDelete = async (id: number): Promise<void> => {
     if (window.confirm('Are you sure you want to delete this invoice?')) {
       try {
         await api.delete(`/invoices/${id}`);
@@ -63,10 +89,10 @@ const Dashboard = () => {
     }
   };
 
-  const handleStatusChange = async (id, newStatus) => {
+  const handleStatusChange = async (id: number, newStatus: string): Promise<void> => {
     try {
       await api.put(`/invoices/${id}/status`, { status: newStatus });
-      setInvoices(invoices.map((inv) => (inv.id === id ? { ...inv, status: newStatus } : inv)));
+      setInvoices((prev) => prev.map((inv) => (inv.id === id ? { ...inv, status: newStatus } : inv)));
       toast.success('Status updated');
     } catch (err) {
       console.error(err);
@@ -74,7 +100,7 @@ const Dashboard = () => {
     }
   };
 
-  const handleDownload = (id, format) => {
+  const handleDownload = (id: number, format: 'pdf' | 'excel'): void => {
     window.location.href = `${import.meta.env.VITE_API_URL || '/invoice_backend/api'}/invoices/${id}/${format}`;
   };
 
@@ -94,16 +120,17 @@ const Dashboard = () => {
     return matchesSearch && matchesFilter;
   });
 
-  const handleExcelPaste = () => {
+  const handleExcelPaste = (): void => {
     if (!pasteData.trim()) {
       toast.error('Please paste some data first');
       return;
     }
 
     const rows = pasteData.trim().split('\n');
-    if (rows.length === 0) return;
+    const firstRow = rows[0];
+    if (!firstRow) return;
 
-    const cols = rows[0].split('\t');
+    const cols = firstRow.split('\t');
 
     const clientName = cols[0]?.trim() || '';
     const clientAddress = cols[1]?.trim() || '';
@@ -134,11 +161,11 @@ const Dashboard = () => {
       ],
     };
 
-    const itemsDraft = rows.map((row) => {
+    const itemsDraft: DraftItem[] = rows.map((row) => {
       const c = row.split('\t');
       const desc = c[6]?.trim() || '';
-      const qty = parseFloat(c[7]) || 1;
-      const rate = parseFloat(c[8]) || 0;
+      const qty = parseFloat(c[7] ?? '') || 1;
+      const rate = parseFloat(c[8] ?? '') || 0;
       return {
         id: Math.random(),
         description: desc,
@@ -152,10 +179,8 @@ const Dashboard = () => {
       };
     });
 
-    if (
-      itemsDraft.length === 0 ||
-      (itemsDraft.length === 1 && !itemsDraft[0].description && itemsDraft[0].rate === 0)
-    ) {
+    const firstItem = itemsDraft[0];
+    if (!firstItem || (itemsDraft.length === 1 && !firstItem.description && firstItem.rate === 0)) {
       itemsDraft[0] = {
         id: 1,
         description: '',
@@ -257,7 +282,7 @@ const Dashboard = () => {
               <thead>
                 <tr className="border-b border-zinc-200/70 dark:border-white/10 bg-zinc-50/60 dark:bg-white/[0.02] font-mono text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                   <th className="px-3 py-3 md:px-6 font-medium">Invoice Details</th>
-                  <th className="px-3 py-3 md:px-6 font-medium hidden sm:table-cell">Client & Site</th>
+                  <th className="px-3 py-3 md:px-6 font-medium hidden sm:table-cell">Client &amp; Site</th>
                   <th className="px-3 py-3 md:px-6 font-medium text-right">Amount</th>
                   <th className="px-3 py-3 md:px-6 font-medium text-center">Status</th>
                   <th className="px-3 py-3 md:px-6 font-medium text-right">Actions</th>
@@ -300,7 +325,7 @@ const Dashboard = () => {
                         </div>
                       </td>
                       <td className="px-3 py-3.5 md:px-6 text-right font-mono font-semibold text-xs md:text-sm text-zinc-950 dark:text-zinc-50">
-                        ₹{parseFloat(inv.total_amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        ₹{parseFloat(String(inv.total_amount)).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                       </td>
                       <td className="px-3 py-3.5 md:px-6 text-center">
                         <div className="inline-block min-w-[130px] text-left">
@@ -360,7 +385,6 @@ const Dashboard = () => {
         </div>
       </div>
 
-      {/* Excel Paste Dialog */}
       <AppModal
         isOpen={excelModalOpen}
         onClose={() => setExcelModalOpen(false)}

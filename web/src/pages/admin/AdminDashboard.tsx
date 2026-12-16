@@ -22,11 +22,12 @@ import {
   SkeletonCardGrid,
   SkeletonTable,
 } from '../../components/ui/AstryxUI';
+import { extractApiError } from '../../utils/api';
 import { useDashboardOverview } from '../../features/dashboard/hooks/useDashboardOverview';
 import { NeedsAttentionCard } from '../../features/dashboard/components/NeedsAttentionCard';
 import { LiveAttendancePanel } from '../../features/dashboard/components/LiveAttendancePanel';
 
-function formatHhMmIst(isoString) {
+function formatHhMmIst(isoString: string | null | undefined): string {
   if (!isoString) return '--:--';
   const d = new Date(isoString);
   if (Number.isNaN(d.getTime())) return '--:--';
@@ -38,7 +39,7 @@ function formatHhMmIst(isoString) {
   });
 }
 
-const AdminDashboard = () => {
+const AdminDashboard: React.FC = () => {
   const { data, isLoading, isFetching, isError, error, refetch, dataUpdatedAt } = useDashboardOverview();
 
   if (isLoading) {
@@ -54,7 +55,7 @@ const AdminDashboard = () => {
     return (
       <ErrorState
         title="Failed to load Executive Dashboard"
-        message={error?.response?.data?.error?.message || error?.message || 'Unable to fetch dashboard summary.'}
+        message={extractApiError(error, 'Unable to fetch dashboard summary.')}
         onRetry={() => refetch()}
       />
     );
@@ -104,7 +105,6 @@ const AdminDashboard = () => {
         }
       />
 
-      {/* 4 Essential KPI StatCards visible cleanly above the fold at 1366x768 */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
         <StatCard
           label="Present today"
@@ -139,7 +139,6 @@ const AdminDashboard = () => {
         />
       </div>
 
-      {/* Main Split: Live Attendance Left (8 cols) + Needs Attention & Map Preview Right (4 cols) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         <div className="xl:col-span-8">
           <LiveAttendancePanel rows={data?.live_attendance || []} />

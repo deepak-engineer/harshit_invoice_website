@@ -1,7 +1,7 @@
 import React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Receipt, Calendar, Hash } from 'lucide-react';
-import { formatINR } from '@crons/shared';
+import { formatINR, type CreateExpensePayload } from '@crons/shared';
 import toast from 'react-hot-toast';
 import {
   PageHeader,
@@ -11,17 +11,18 @@ import {
   ErrorState,
   SkeletonList,
 } from '../../components/ui/AstryxUI';
+import { extractApiError } from '../../utils/api';
 import { fetchMyExpenses, createMyExpense } from '../../features/expenses/api/expensesApi';
 import { EmployeeExpenseForm } from '../../features/expenses/components/EmployeeExpenseForm';
 
-function nextIdempotencyKey() {
+function nextIdempotencyKey(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
   }
   return `exp-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-const EmployeeExpenses = () => {
+const EmployeeExpenses: React.FC = () => {
   const queryClient = useQueryClient();
 
   const expensesQuery = useQuery({
@@ -30,13 +31,13 @@ const EmployeeExpenses = () => {
   });
 
   const createMutation = useMutation({
-    mutationFn: (payload) => createMyExpense(payload, nextIdempotencyKey()),
+    mutationFn: (payload: CreateExpensePayload) => createMyExpense(payload, nextIdempotencyKey()),
     onSuccess: () => {
       toast.success('Expense claim submitted!');
       queryClient.invalidateQueries({ queryKey: ['myExpenses'] });
     },
     onError: (error) => {
-      toast.error(error?.response?.data?.error?.message || 'Failed to submit expense');
+      toast.error(extractApiError(error, 'Failed to submit expense'));
     },
   });
 
@@ -71,14 +72,14 @@ const EmployeeExpenses = () => {
               <div className="p-5">
                 <ErrorState
                   title="Could not load expenses"
-                  error={expensesQuery.error}
+                  message={extractApiError(expensesQuery.error)}
                   onRetry={() => expensesQuery.refetch()}
                 />
               </div>
             ) : expenses.length === 0 ? (
               <div className="p-6">
                 <EmptyState
-                  icon={Receipt}
+                  icon={<Receipt className="w-8 h-8 text-zinc-400" />}
                   title="No expense claims yet"
                   description="Use the form on this page to submit your first reimbursement claim."
                 />

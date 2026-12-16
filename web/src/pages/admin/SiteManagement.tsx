@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Edit2, MapPin, Trash2, Upload, UserCheck, CheckCircle2, Compass } from 'lucide-react';
+import type { PaginatedSitesResponse, SiteSummary, TeamSummary } from '@crons/shared';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Selector } from '@astryxdesign/core/Selector';
@@ -17,44 +18,65 @@ import {
   ConfirmDialog,
   ErrorState,
 } from '../../components/ui/AstryxUI';
-import api, { v1Api } from '../../utils/api';
+import type { DataTableColumn } from '../../components/ui/DataTable';
+import api, { extractApiError, v1Api } from '../../utils/api';
 import { INDIAN_STATES } from '../../utils/indianStates';
 import { bulkVerifySitePins } from '../../features/sites/api/sitesApi';
 import { VerifyLocationModal } from '../../features/sites/components/VerifyLocationModal';
-import { SiteBulkAssignModal } from '../../features/sites/components/SiteBulkAssignModal';
+import {
+  SiteBulkAssignModal,
+  type SiteBulkAssignEmployeeOption,
+} from '../../features/sites/components/SiteBulkAssignModal';
 import { SiteFormModal } from '../../features/sites/components/SiteFormModal';
 import { SiteBulkImportModal } from '../../features/sites/components/SiteBulkImportModal';
 
-const SiteManagement = () => {
+interface SitesAdminMetaData {
+  sites: SiteSummary[];
+  employees: SiteBulkAssignEmployeeOption[];
+  teams: TeamSummary[];
+}
+
+const SiteManagement: React.FC = () => {
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
-  const [search, setSearch] = useState('');
-  const [stateFilter, setStateFilter] = useState('');
-  const [locFilter, setLocFilter] = useState(() => searchParams.get('location_status') || 'ALL');
-  const [onlyFree, setOnlyFree] = useState(() => searchParams.get('only_free') === 'true');
-  const [selectedIds, setSelectedIds] = useState([]);
-  const [maxSitesInput, setMaxSitesInput] = useState('0');
-  const [savingCap, setSavingCap] = useState(false);
+  const [search, setSearch] = useState<string>('');
+  const [stateFilter, setStateFilter] = useState<string>('');
+  const [locFilter, setLocFilter] = useState<string>(() => searchParams.get('location_status') || 'ALL');
+  const [onlyFree, setOnlyFree] = useState<boolean>(() => searchParams.get('only_free') === 'true');
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [maxSitesInput, setMaxSitesInput] = useState<string>('0');
+  const [savingCap, setSavingCap] = useState<boolean>(false);
 
-  const [editModal, setEditModal] = useState({ open: false, site: null });
-  const [verifySite, setVerifySite] = useState(null);
-  const [bulkAssignOpen, setBulkAssignOpen] = useState(false);
-  const [bulkImportOpen, setBulkImportOpen] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [editModal, setEditModal] = useState<{ open: boolean; site: SiteSummary | null }>({
+    open: false,
+    site: null,
+  });
+  const [verifySite, setVerifySite] = useState<SiteSummary | null>(null);
+  const [bulkAssignOpen, setBulkAssignOpen] = useState<boolean>(false);
+  const [bulkImportOpen, setBulkImportOpen] = useState<boolean>(false);
+  const [deleteTarget, setDeleteTarget] = useState<SiteSummary | null>(null);
 
   useEffect(() => {
-    if (searchParams.get('location_status')) setLocFilter(searchParams.get('location_status'));
+    const locStatusParam = searchParams.get('location_status');
+    if (locStatusParam) setLocFilter(locStatusParam);
     if (searchParams.get('only_free') === 'true') setOnlyFree(true);
   }, [searchParams]);
 
-  const metaQuery = useQuery({
+  const metaQuery = useQuery<SitesAdminMetaData>({
     queryKey: ['sitesAdminMeta', search, stateFilter, onlyFree],
     queryFn: async () => {
       const [sitesRes, empRes, teamRes, capRes] = await Promise.all([
-        v1Api.get('/admin/sites', { params: { per_page: 200, search: search || undefined, state: stateFilter || undefined, only_free: onlyFree ? 'true' : undefined } }),
-        api.get('/admin/employees'),
-        v1Api.get('/teams'),
-        v1Api.get('/admin/settings/site-picking'),
+        v1Api.get<PaginatedSitesResponse>('/admin/sites', {
+          params: {
+            per_page: 200,
+            search: search || undefined,
+            state: stateFilter || undefined,
+            only_free: onlyFree ? 'true' : undefined,
+          },
+        }),
+        api.get<SiteBulkAssignEmployeeOption[]>('/admin/employees'),
+        v1Api.get<{ data?: TeamSummary[] }>('/teams'),
+        v1Api.get<{ max_active_sites_per_employee?: number }>('/admin/settings/site-picking'),
       ]);
       setMaxSitesInput(String(capRes.data?.max_active_sites_per_employee ?? 0));
       return {
@@ -65,26 +87,28 @@ const SiteManagement = () => {
     },
   });
 
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ['sitesAdminMeta'] });
+  const refresh = (): void => {
+    queryClient.invalidateQueries({ queryKey: ['sitesAdminMeta'] });
+  };
 
-  const filteredSites = useMemo(() => {
+  const filteredSites = useMemo((): SiteSummary[] => {
     const list = metaQuery.data?.sites || [];
     if (locFilter === 'ALL') return list;
     return list.filter((s) => String(s.location_status || 'UNVERIFIED').toUpperCase() === locFilter);
   }, [metaQuery.data, locFilter]);
 
-  const handleBulkVerify = async () => {
+  const handleBulkVerify = async (): Promise<void> => {
     try {
       const res = await bulkVerifySitePins(selectedIds);
       toast.success(`Verified ${res.verified} site(s) (${res.skipped?.length || 0} skipped missing coordinates).`);
       setSelectedIds([]);
       refresh();
     } catch (err) {
-      toast.error(err?.response?.data?.error?.message || 'Bulk verify failed');
+      toast.error(extractApiError(err, 'Bulk verify failed'));
     }
   };
 
-  const handleSaveCap = async () => {
+  const handleSaveCap = async (): Promise<void> => {
     const parsed = Number.parseInt(maxSitesInput, 10);
     if (!Number.isInteger(parsed) || parsed < 0 || parsed > 5000) {
       toast.error('Enter 0 (unlimited) or integer <= 5000');
@@ -95,29 +119,48 @@ const SiteManagement = () => {
       await v1Api.put('/admin/settings/site-picking', { max_active_sites_per_employee: parsed });
       toast.success('Site-picking limit updated.');
     } catch (err) {
-      toast.error(err?.response?.data?.error?.message || 'Failed');
+      toast.error(extractApiError(err, 'Failed'));
     } finally {
       setSavingCap(false);
     }
   };
 
-  const confirmDelete = async () => {
+  const confirmDelete = async (): Promise<void> => {
+    if (!deleteTarget) return;
     try {
       await v1Api.delete(`/admin/sites/${deleteTarget.id}`);
       toast.success('Site deleted.');
       setDeleteTarget(null);
       refresh();
     } catch (err) {
-      toast.error(err?.response?.data?.error?.message || 'Delete failed');
+      toast.error(extractApiError(err, 'Delete failed'));
     }
   };
 
-  const columns = [
+  const columns: ReadonlyArray<DataTableColumn<SiteSummary>> = [
     { key: 'name', header: 'Site Name', render: (s) => <span className="font-semibold">{s.name}</span> },
     { key: 'code', header: 'Code', cellClass: 'font-mono text-xs' },
     { key: 'state', header: 'State', render: (s) => s.state || '—' },
-    { key: 'location', header: 'Geofence Pin', render: (s) => <StatusBadge status={s.location_status || 'UNVERIFIED'} label={s.location_status === 'VERIFIED' ? `Verified (${s.geofence_radius || 150}m)` : 'Unverified'} /> },
-    { key: 'assignment', header: 'Assignment', render: (s) => <StatusBadge status={s.claimed_by_name ? 'ACTIVE' : 'OPEN'} label={s.claimed_by_name ? s.claimed_by_name : s.team_name ? `Pool: ${s.team_name}` : 'Free'} /> },
+    {
+      key: 'location',
+      header: 'Geofence Pin',
+      render: (s) => (
+        <StatusBadge
+          status={s.location_status || 'UNVERIFIED'}
+          label={s.location_status === 'VERIFIED' ? `Verified (${s.geofence_radius || 150}m)` : 'Unverified'}
+        />
+      ),
+    },
+    {
+      key: 'assignment',
+      header: 'Assignment',
+      render: (s) => (
+        <StatusBadge
+          status={s.claimed_by_name ? 'ACTIVE' : 'OPEN'}
+          label={s.claimed_by_name ? s.claimed_by_name : s.team_name ? `Pool: ${s.team_name}` : 'Free'}
+        />
+      ),
+    },
     {
       key: 'actions',
       header: 'Actions',
@@ -133,7 +176,7 @@ const SiteManagement = () => {
     },
   ];
 
-  if (metaQuery.isError) return <ErrorState title="Unable to load sites" message={metaQuery.error?.message} onRetry={refresh} />;
+  if (metaQuery.isError) return <ErrorState title="Unable to load sites" message={extractApiError(metaQuery.error)} onRetry={refresh} />;
 
   return (
     <div className="space-y-4 w-full">
@@ -190,15 +233,20 @@ const SiteManagement = () => {
         loading={metaQuery.isLoading}
         selectable
         selectedIds={selectedIds}
-        onToggleRow={(id, checked) => setSelectedIds((p) => (checked ? [...new Set([...p, id])] : p.filter((x) => x !== id)))}
-        onToggleAll={(checked, all) => setSelectedIds(checked ? all : [])}
+        onToggleRow={(id, checked) => {
+          if (typeof id !== 'number') return;
+          setSelectedIds((p) => (checked ? [...new Set([...p, id])] : p.filter((x) => x !== id)));
+        }}
+        onToggleAll={(checked, all) =>
+          setSelectedIds(checked ? all.filter((x): x is number => typeof x === 'number') : [])
+        }
       />
 
       <VerifyLocationModal site={verifySite} onClose={() => setVerifySite(null)} onVerified={(closeAfter) => { refresh(); if (closeAfter) setVerifySite(null); }} />
       <SiteBulkAssignModal isOpen={bulkAssignOpen} onClose={() => setBulkAssignOpen(false)} selectedIds={selectedIds} employees={metaQuery.data?.employees || []} teams={metaQuery.data?.teams || []} selectedState={stateFilter} debouncedSearch={search} onAssigned={refresh} />
       <SiteFormModal isOpen={editModal.open} site={editModal.site} teams={metaQuery.data?.teams || []} onClose={() => setEditModal({ open: false, site: null })} onSaved={refresh} />
       <SiteBulkImportModal isOpen={bulkImportOpen} onClose={() => setBulkImportOpen(false)} onImported={refresh} />
-      <ConfirmDialog isOpen={Boolean(deleteTarget)} onClose={() => setDeleteTarget(null)} onConfirm={confirmDelete} title={`Delete ${deleteTarget?.name}?`} message="Active engineer claims on this site will be released immediately." confirmLabel="Delete Site" />
+      <ConfirmDialog isOpen={Boolean(deleteTarget)} onClose={() => setDeleteTarget(null)} onConfirm={confirmDelete} title={`Delete ${deleteTarget?.name || 'site'}?`} message="Active engineer claims on this site will be released immediately." confirmLabel="Delete Site" />
     </div>
   );
 };

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { z } from 'zod';
 import { Save, CreditCard, Building, Lock, Settings } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Button } from '@astryxdesign/core/Button';
@@ -8,10 +9,31 @@ import { Heading } from '@astryxdesign/core/Heading';
 import { Banner } from '@astryxdesign/core/Banner';
 import { PageHeader, LoadingView } from '../components/ui/AstryxUI';
 import SignatureUploader from '../components/SignatureUploader';
-import api from '../utils/api';
+import api, { extractApiError } from '../utils/api';
 
-const VendorSettings = () => {
-  const [vendor, setVendor] = useState({
+const nullableString = z
+  .string()
+  .nullable()
+  .optional()
+  .transform((v) => v ?? '');
+
+const VendorSchema = z.object({
+  name: nullableString,
+  address: nullableString,
+  email: nullableString,
+  pan_no: nullableString,
+  bank_holder_name: nullableString,
+  bank_name: nullableString,
+  account_no: nullableString,
+  ifsc_code: nullableString,
+  bank_address: nullableString,
+  signature_image: nullableString,
+});
+
+type VendorFormState = z.infer<typeof VendorSchema>;
+
+const VendorSettings: React.FC = () => {
+  const [vendor, setVendor] = useState<VendorFormState>({
     name: '',
     address: '',
     email: '',
@@ -23,13 +45,16 @@ const VendorSettings = () => {
     bank_address: '',
     signature_image: '',
   });
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [saving, setSaving] = useState<boolean>(false);
   const isSuperAdmin = localStorage.getItem('is_super_admin') === 'true';
-  const [adminCreds, setAdminCreds] = useState({ username: '', password: '' });
-  const [savingCreds, setSavingCreds] = useState(false);
+  const [adminCreds, setAdminCreds] = useState<{ username: string; password: string }>({
+    username: '',
+    password: '',
+  });
+  const [savingCreds, setSavingCreds] = useState<boolean>(false);
 
-  const handleAdminSubmit = async (e) => {
+  const handleAdminSubmit = async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault();
     if (!adminCreds.username && !adminCreds.password) {
       toast.error('Please enter a new username or password');
@@ -37,25 +62,22 @@ const VendorSettings = () => {
     }
     setSavingCreds(true);
     try {
-      const res = await api.post('/admin/update-credentials', adminCreds);
-      toast.success(res.data.message || 'Credentials updated successfully');
+      const res = await api.post<{ message?: string }>('/admin/update-credentials', adminCreds);
+      toast.success(res.data?.message || 'Credentials updated successfully');
       setAdminCreds({ username: '', password: '' });
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Failed to update credentials');
+      toast.error(extractApiError(err, 'Failed to update credentials'));
     } finally {
       setSavingCreds(false);
     }
   };
 
-  useEffect(() => {
-    fetchVendor();
-  }, []);
-
-  const fetchVendor = async () => {
+  const fetchVendor = async (): Promise<void> => {
     try {
-      const res = await api.get('/vendors');
-      if (res.data && Object.keys(res.data).length > 0) {
-        setVendor(res.data);
+      const res = await api.get<unknown>('/vendors');
+      const parsed = VendorSchema.safeParse(res.data);
+      if (parsed.success && Object.values(parsed.data).some((v) => v !== '')) {
+        setVendor(parsed.data);
       }
     } catch (err) {
       console.error('Failed to fetch vendor', err);
@@ -64,18 +86,24 @@ const VendorSettings = () => {
     }
   };
 
-  const setField = (key) => (val) => {
-    setVendor((prev) => ({ ...prev, [key]: val }));
-  };
+  useEffect(() => {
+    fetchVendor();
+  }, []);
 
-  const handleSubmit = async (e) => {
+  const setField =
+    (key: keyof VendorFormState) =>
+    (val: string): void => {
+      setVendor((prev) => ({ ...prev, [key]: val }));
+    };
+
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault();
     setSaving(true);
     try {
       await api.post('/vendors', vendor);
       toast.success('Vendor details saved successfully!');
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Error saving details.');
+      toast.error(extractApiError(err, 'Error saving details.'));
       console.error(err);
     } finally {
       setSaving(false);
@@ -106,7 +134,6 @@ const VendorSettings = () => {
         icon={Settings}
       />
 
-      {/* Admin Login Credentials */}
       <div className="rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#121216] p-6 shadow-card">
         <div className="flex items-center gap-2.5 border-b border-zinc-200/70 dark:border-white/10 pb-3 mb-5">
           <Lock className="w-4 h-4 text-[#3E0F8D] dark:text-[#9564DD]" />
@@ -145,7 +172,6 @@ const VendorSettings = () => {
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6">
-        {/* Company Details */}
         <div className="rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#121216] p-6 shadow-card">
           <div className="flex items-center gap-2.5 border-b border-zinc-200/70 dark:border-white/10 pb-3 mb-5">
             <Building className="w-4 h-4 text-[#3E0F8D] dark:text-[#9564DD]" />
@@ -156,7 +182,7 @@ const VendorSettings = () => {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <TextInput
               label="Company / Vendor Name"
-              value={vendor.name || ''}
+              value={vendor.name}
               onChange={setField('name')}
               isRequired
               width="100%"
@@ -164,20 +190,20 @@ const VendorSettings = () => {
             <TextInput
               type="email"
               label="Email"
-              value={vendor.email || ''}
+              value={vendor.email}
               onChange={setField('email')}
               width="100%"
             />
             <TextInput
               label="PAN No."
-              value={vendor.pan_no || ''}
+              value={vendor.pan_no}
               onChange={setField('pan_no')}
               width="100%"
             />
             <div className="md:col-span-2">
               <TextArea
                 label="Address"
-                value={vendor.address || ''}
+                value={vendor.address}
                 onChange={setField('address')}
                 rows={3}
                 width="100%"
@@ -186,43 +212,42 @@ const VendorSettings = () => {
           </div>
         </div>
 
-        {/* Bank Details */}
         <div className="rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#121216] p-6 shadow-card">
           <div className="flex items-center gap-2.5 border-b border-zinc-200/70 dark:border-white/10 pb-3 mb-5">
             <CreditCard className="w-4 h-4 text-[#3E0F8D] dark:text-[#9564DD]" />
             <Heading level={2} className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50">
-              Bank & Payment Details
+              Bank &amp; Payment Details
             </Heading>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <TextInput
               label="Account Holder Name"
-              value={vendor.bank_holder_name || ''}
+              value={vendor.bank_holder_name}
               onChange={setField('bank_holder_name')}
               width="100%"
             />
             <TextInput
               label="Bank Name"
-              value={vendor.bank_name || ''}
+              value={vendor.bank_name}
               onChange={setField('bank_name')}
               width="100%"
             />
             <TextInput
               label="Account No."
-              value={vendor.account_no || ''}
+              value={vendor.account_no}
               onChange={setField('account_no')}
               width="100%"
             />
             <TextInput
               label="IFSC Code"
-              value={vendor.ifsc_code || ''}
+              value={vendor.ifsc_code}
               onChange={setField('ifsc_code')}
               width="100%"
             />
             <div className="md:col-span-2">
               <TextArea
                 label="Bank Address"
-                value={vendor.bank_address || ''}
+                value={vendor.bank_address}
                 onChange={setField('bank_address')}
                 rows={2}
                 width="100%"
@@ -231,7 +256,6 @@ const VendorSettings = () => {
           </div>
         </div>
 
-        {/* Signature Details */}
         <div className="rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#121216] p-6 shadow-card">
           <div className="border-b border-zinc-200/70 dark:border-white/10 pb-3 mb-5">
             <Heading level={2} className="font-display text-lg font-semibold text-zinc-950 dark:text-zinc-50">

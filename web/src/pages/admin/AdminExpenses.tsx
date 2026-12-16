@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { IndianRupee, CheckCircle, Clock, Eye, MapPin, Receipt } from 'lucide-react';
-import { formatINR } from '@crons/shared';
+import { formatINR, type Expense, type ExpenseStatus } from '@crons/shared';
 import { Button } from '@astryxdesign/core/Button';
 import { Selector } from '@astryxdesign/core/Selector';
 import toast from 'react-hot-toast';
@@ -14,8 +14,13 @@ import {
   StatusBadge,
   ErrorState,
 } from '../../components/ui/AstryxUI';
+import type { DataTableColumn } from '../../components/ui/DataTable';
+import { extractApiError } from '../../utils/api';
 import { INDIAN_STATES } from '../../utils/indianStates';
-import { fetchAllExpenses, updateExpenseStatus } from '../../features/expenses/api/expensesApi';
+import {
+  fetchAllExpenses,
+  updateExpenseStatus,
+} from '../../features/expenses/api/expensesApi';
 import { AdminExpenseDetailModal } from '../../features/expenses/components/AdminExpenseDetailModal';
 
 const STATE_OPTIONS = [
@@ -30,17 +35,26 @@ const STATUS_OPTIONS = [
   { value: 'REJECTED', label: 'Rejected' },
 ];
 
-const AdminExpenses = () => {
+function toExpenseStatusFilter(raw: string | null | undefined): ExpenseStatus | 'ALL' {
+  if (raw === 'PENDING' || raw === 'APPROVED' || raw === 'REJECTED') {
+    return raw;
+  }
+  return 'ALL';
+}
+
+const AdminExpenses: React.FC = () => {
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [search, setSearch] = useState('');
-  const [stateFilter, setStateFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState(() => searchParams.get('status') || 'ALL');
-  const [selectedExpense, setSelectedExpense] = useState(null);
+  const [search, setSearch] = useState<string>('');
+  const [stateFilter, setStateFilter] = useState<string>('');
+  const [statusFilter, setStatusFilter] = useState<ExpenseStatus | 'ALL'>(() =>
+    toExpenseStatusFilter(searchParams.get('status')),
+  );
+  const [selectedExpense, setSelectedExpense] = useState<Expense | null>(null);
 
   useEffect(() => {
     const paramStatus = searchParams.get('status');
-    if (paramStatus && ['ALL', 'PENDING', 'APPROVED', 'REJECTED'].includes(paramStatus)) {
+    if (paramStatus === 'ALL' || paramStatus === 'PENDING' || paramStatus === 'APPROVED' || paramStatus === 'REJECTED') {
       setStatusFilter(paramStatus);
     }
   }, [searchParams]);
@@ -59,11 +73,11 @@ const AdminExpenses = () => {
       queryClient.invalidateQueries({ queryKey: ['dashboardOverview'] });
     },
     onError: (error) => {
-      toast.error(error?.response?.data?.error?.message || 'Failed to update expense');
+      toast.error(extractApiError(error, 'Failed to update expense'));
     },
   });
 
-  const filtered = useMemo(() => {
+  const filtered = useMemo((): Expense[] => {
     const rows = expensesQuery.data || [];
     const term = search.trim().toLowerCase();
     return rows.filter((exp) => {
@@ -96,8 +110,8 @@ const AdminExpenses = () => {
     return { total, approved, pending };
   }, [filtered]);
 
-  const handleStatusFilter = (nextStatus) => {
-    const clean = String(nextStatus || 'ALL');
+  const handleStatusFilter = (nextStatus: string): void => {
+    const clean = toExpenseStatusFilter(nextStatus);
     setStatusFilter(clean);
     if (clean === 'ALL') {
       searchParams.delete('status');
@@ -107,7 +121,7 @@ const AdminExpenses = () => {
     setSearchParams(searchParams, { replace: true });
   };
 
-  const columns = [
+  const columns: ReadonlyArray<DataTableColumn<Expense>> = [
     {
       key: 'employee',
       header: 'Employee',
@@ -188,19 +202,16 @@ const AdminExpenses = () => {
           label="Total Claimed"
           value={formatINR(totals.total)}
           icon={IndianRupee}
-          accent="brand"
         />
         <StatCard
           label="Approved Reimbursements"
           value={formatINR(totals.approved)}
           icon={CheckCircle}
-          accent="emerald"
         />
         <StatCard
           label="Pending Review"
           value={formatINR(totals.pending)}
           icon={Clock}
-          accent="amber"
         />
       </div>
 
@@ -239,7 +250,7 @@ const AdminExpenses = () => {
       {expensesQuery.isError ? (
         <ErrorState
           title="Could not load expenses"
-          error={expensesQuery.error}
+          message={extractApiError(expensesQuery.error)}
           onRetry={() => expensesQuery.refetch()}
         />
       ) : (
@@ -248,7 +259,7 @@ const AdminExpenses = () => {
           columns={columns}
           rows={filtered}
           loading={expensesQuery.isLoading}
-          emptyIcon={Receipt}
+          emptyIcon={<Receipt className="w-8 h-8 text-zinc-400" />}
           emptyTitle="No expense records match"
           emptyDescription="Adjust filters or wait for employees to submit expense claims."
         />
@@ -257,7 +268,9 @@ const AdminExpenses = () => {
       <AdminExpenseDetailModal
         expense={selectedExpense}
         onClose={() => setSelectedExpense(null)}
-        onStatusChange={(vars) => statusMutation.mutateAsync(vars)}
+        onStatusChange={async (vars) => {
+          await statusMutation.mutateAsync(vars);
+        }}
         isUpdating={statusMutation.isPending}
       />
     </div>

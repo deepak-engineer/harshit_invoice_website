@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { MapPin, Search, CheckCircle, XCircle, Lock, UsersRound } from 'lucide-react';
+import type { EmployeeProfile, PaginatedSitesResponse, SiteSummary } from '@crons/shared';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Button } from '@astryxdesign/core/Button';
@@ -7,7 +8,7 @@ import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { PageHeader, AppCard, StatusBadge, LoadingView, EmptyView } from '../../components/ui/AstryxUI';
-import { v1Api } from '../../utils/api';
+import { extractApiError, v1Api } from '../../utils/api';
 import toast from 'react-hot-toast';
 import { INDIAN_STATES } from '../../utils/indianStates';
 
@@ -16,36 +17,36 @@ const STATE_OPTIONS = [
   ...INDIAN_STATES.map((state) => ({ value: state, label: state })),
 ];
 
-function generateClientKey() {
+function generateClientKey(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
   }
   return `claim-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-const EmployeeSites = () => {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [searchState, setSearchState] = useState('');
-  const [activeTab, setActiveTab] = useState('free');
-  const [sites, setSites] = useState([]);
-  const [profile, setProfile] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [isMutating, setIsMutating] = useState(false);
+const EmployeeSites: React.FC = () => {
+  const [searchTerm, setSearchTerm] = useState<string>('');
+  const [debouncedSearch, setDebouncedSearch] = useState<string>('');
+  const [searchState, setSearchState] = useState<string>('');
+  const [activeTab, setActiveTab] = useState<string>('free');
+  const [sites, setSites] = useState<SiteSummary[]>([]);
+  const [profile, setProfile] = useState<EmployeeProfile | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [isMutating, setIsMutating] = useState<boolean>(false);
 
-  const fetchProfile = useCallback(async () => {
+  const fetchProfile = useCallback(async (): Promise<void> => {
     try {
-      const res = await v1Api.get('/me');
+      const res = await v1Api.get<EmployeeProfile>('/me');
       setProfile(res.data);
     } catch {
       // Non-fatal
     }
   }, []);
 
-  const fetchSites = useCallback(async () => {
+  const fetchSites = useCallback(async (): Promise<void> => {
     setLoading(true);
     try {
-      const res = await v1Api.get('/me/sites', {
+      const res = await v1Api.get<PaginatedSitesResponse>('/me/sites', {
         params: {
           tab: activeTab,
           search: debouncedSearch || undefined,
@@ -55,7 +56,7 @@ const EmployeeSites = () => {
       });
       setSites(Array.isArray(res.data?.data) ? res.data.data : []);
     } catch (err) {
-      toast.error(err?.response?.data?.error?.message || 'Failed to load sites');
+      toast.error(extractApiError(err, 'Failed to load sites'));
     } finally {
       setLoading(false);
     }
@@ -74,40 +75,32 @@ const EmployeeSites = () => {
     fetchSites();
   }, [fetchSites]);
 
-  const handleClaimSite = async (siteId) => {
+  const handleClaimSite = async (siteId: number): Promise<void> => {
     setIsMutating(true);
     try {
-      const res = await v1Api.post(
+      const res = await v1Api.post<{ message?: string }>(
         `/me/sites/${siteId}/claim`,
         {},
-        { headers: { 'Idempotency-Key': generateClientKey() } }
+        { headers: { 'Idempotency-Key': generateClientKey() } },
       );
       toast.success(res.data?.message || 'Site claimed successfully!');
       await Promise.all([fetchSites(), fetchProfile()]);
     } catch (error) {
-      const msg =
-        error?.response?.data?.error?.message ||
-        error?.response?.data?.error ||
-        'Failed to claim site.';
-      toast.error(msg);
+      toast.error(extractApiError(error, 'Failed to claim site.'));
       await fetchSites();
     } finally {
       setIsMutating(false);
     }
   };
 
-  const handleReleaseSite = async (siteId) => {
+  const handleReleaseSite = async (siteId: number): Promise<void> => {
     setIsMutating(true);
     try {
-      const res = await v1Api.post(`/me/sites/${siteId}/release`, {});
+      const res = await v1Api.post<{ message?: string }>(`/me/sites/${siteId}/release`, {});
       toast.success(res.data?.message || 'Site released.');
       await Promise.all([fetchSites(), fetchProfile()]);
     } catch (error) {
-      toast.error(
-        error?.response?.data?.error?.message ||
-          error?.response?.data?.error ||
-          'Failed to release site.'
-      );
+      toast.error(extractApiError(error, 'Failed to release site.'));
     } finally {
       setIsMutating(false);
     }
@@ -126,7 +119,7 @@ const EmployeeSites = () => {
               <Badge
                 variant="neutral"
                 label={`Claimed: ${(profile.sites || []).length}${
-                  profile.max_active_sites > 0 ? ` / ${profile.max_active_sites}` : ''
+                  (profile.max_active_sites ?? 0) > 0 ? ` / ${profile.max_active_sites}` : ''
                 }`}
               />
             </div>
@@ -264,7 +257,7 @@ const EmployeeSites = () => {
                       </>
                     ) : isLocked ? (
                       <Badge
-                        variant="gray"
+                        variant="neutral"
                         label="Locked"
                         icon={<Lock className="w-3.5 h-3.5" />}
                       />

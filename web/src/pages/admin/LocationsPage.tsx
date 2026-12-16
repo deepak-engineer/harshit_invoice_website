@@ -10,6 +10,7 @@ import {
   SkeletonTable,
 } from '../../components/ui/AstryxUI';
 import { MapView } from '../../components/ui/MapView';
+import { extractApiError } from '../../utils/api';
 import { INDIAN_STATES } from '../../utils/indianStates';
 import { useAppConfig } from '../../hooks/useAppConfig';
 import { useLocationsPage } from '../../features/locations/hooks/useLocationsPage';
@@ -23,7 +24,7 @@ const STATUS_OPTIONS = [
   { value: 'OPEN', label: 'Open Shifts Only' },
 ];
 
-const LocationsPage = () => {
+const LocationsPage: React.FC = () => {
   const appConfig = useAppConfig();
   const loc = useLocationsPage();
 
@@ -58,7 +59,7 @@ const LocationsPage = () => {
     return (
       <ErrorState
         title="Unable to load live field locations"
-        message={loc.error?.response?.data?.error?.message || loc.error?.message}
+        message={extractApiError(loc.error)}
         onRetry={() => loc.refetchLive()}
       />
     );

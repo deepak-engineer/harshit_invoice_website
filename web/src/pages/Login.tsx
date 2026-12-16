@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import axios from 'axios';
+import { z } from 'zod';
 import { Eye, EyeOff, Lock, User, Mail, RefreshCcw, ArrowLeft, ShieldCheck } from 'lucide-react';
 import { Theme } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';
@@ -10,32 +12,49 @@ import { InputGroup } from '@astryxdesign/core/InputGroup';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
-import { v1Api, ensureCsrfToken } from '../utils/api';
+import { v1Api, ensureCsrfToken, extractApiError } from '../utils/api';
 import CronsLogo from '../components/CronsLogo';
 import ShootingStars from '../components/ShootingStars';
 
-const Login = () => {
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [showOtpScreen, setShowOtpScreen] = useState(false);
-  const [otp, setOtp] = useState('');
-  const [otpEmail, setOtpEmail] = useState('');
-  const [isResending, setIsResending] = useState(false);
+type LoginRole = 'employee' | 'admin';
+
+const OtpRequestResponseSchema = z.object({
+  requires_otp: z.boolean().optional(),
+  message: z.string().optional(),
+});
+
+const AdminLoginResponseSchema = z.object({
+  role: z.string().optional(),
+  is_super_admin: z.boolean().optional(),
+  must_change_password: z.boolean().optional(),
+});
+
+const OtpVerifyResponseSchema = z.object({
+  authenticated: z.boolean().optional(),
+});
+
+const Login: React.FC = () => {
+  const [username, setUsername] = useState<string>('');
+  const [password, setPassword] = useState<string>('');
+  const [showOtpScreen, setShowOtpScreen] = useState<boolean>(false);
+  const [otp, setOtp] = useState<string>('');
+  const [otpEmail, setOtpEmail] = useState<string>('');
+  const [isResending, setIsResending] = useState<boolean>(false);
 
   const forceChangeFromQuery =
     typeof window !== 'undefined' &&
     new URLSearchParams(window.location.search).get('forcePasswordChange') === '1';
 
-  const [mustChangePassword, setMustChangePassword] = useState(forceChangeFromQuery);
-  const [currentPasswordInput, setCurrentPasswordInput] = useState('');
-  const [newPasswordInput, setNewPasswordInput] = useState('');
-  const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
+  const [mustChangePassword, setMustChangePassword] = useState<boolean>(forceChangeFromQuery);
+  const [currentPasswordInput, setCurrentPasswordInput] = useState<string>('');
+  const [newPasswordInput, setNewPasswordInput] = useState<string>('');
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState<string>('');
 
-  const [role, setRole] = useState(forceChangeFromQuery ? 'admin' : 'employee');
-  const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
+  const [role, setRole] = useState<LoginRole>(forceChangeFromQuery ? 'admin' : 'employee');
+  const [showPassword, setShowPassword] = useState<boolean>(false);
+  const [error, setError] = useState<string>('');
+  const [success, setSuccess] = useState<string>('');
+  const [isLoading, setIsLoading] = useState<boolean>(false);
 
   const navigate = useNavigate();
 
@@ -43,13 +62,14 @@ const Login = () => {
     ensureCsrfToken().catch(() => {});
   }, []);
 
-  const handleRoleChange = (nextRole) => {
+  const handleRoleChange = (nextRole: string): void => {
+    if (nextRole !== 'employee' && nextRole !== 'admin') return;
     setRole(nextRole);
     setError('');
     setSuccess('');
   };
 
-  const handleLogin = async (e) => {
+  const handleLogin = async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault();
     setError('');
     setSuccess('');
@@ -58,23 +78,25 @@ const Login = () => {
     try {
       if (role === 'employee') {
         const normalizedEmail = username.trim().toLowerCase();
-        const res = await v1Api.post('/auth/otp/request', { email: normalizedEmail });
-        if (res.data.requires_otp) {
+        const res = await v1Api.post<unknown>('/auth/otp/request', { email: normalizedEmail });
+        const parsed = OtpRequestResponseSchema.safeParse(res.data);
+        if (parsed.success && parsed.data.requires_otp) {
           setOtpEmail(normalizedEmail);
-          setSuccess(res.data.message);
+          setSuccess(parsed.data.message || '');
           setShowOtpScreen(true);
         }
       } else {
-        const res = await v1Api.post('/auth/login', {
+        const res = await v1Api.post<unknown>('/auth/login', {
           username: username.trim(),
           password,
           platform: 'web',
         });
-        if (res.data.role === 'admin') {
-          if (res.data.is_super_admin) localStorage.setItem('is_super_admin', 'true');
+        const parsed = AdminLoginResponseSchema.safeParse(res.data);
+        if (parsed.success && parsed.data.role === 'admin') {
+          if (parsed.data.is_super_admin) localStorage.setItem('is_super_admin', 'true');
           else localStorage.setItem('is_super_admin', 'false');
 
-          if (res.data.must_change_password) {
+          if (parsed.data.must_change_password) {
             setCurrentPasswordInput(password);
             setMustChangePassword(true);
             setSuccess('Please replace your temporary password before continuing.');
@@ -84,20 +106,20 @@ const Login = () => {
         }
       }
     } catch (err) {
-      const apiMsg = err.response?.data?.error?.message || err.response?.data?.error;
-      if (err.response?.status === 429) {
-        setError(apiMsg || 'Too many failed attempts. Please try again later.');
-      } else if (err.response?.status === 403) {
-        setError(apiMsg || 'Account is inactive.');
+      const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+      if (status === 429) {
+        setError(extractApiError(err, 'Too many failed attempts. Please try again later.'));
+      } else if (status === 403) {
+        setError(extractApiError(err, 'Account is inactive.'));
       } else {
-        setError(apiMsg || 'Invalid credentials.');
+        setError(extractApiError(err, 'Invalid credentials.'));
       }
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleForcePasswordChange = async (e) => {
+  const handleForcePasswordChange = async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault();
     setError('');
     setSuccess('');
@@ -120,48 +142,47 @@ const Login = () => {
       setMustChangePassword(false);
       navigate('/admin/dashboard');
     } catch (err) {
-      const apiMsg = err.response?.data?.error?.message || err.response?.data?.error;
-      setError(apiMsg || 'Failed to update password.');
+      setError(extractApiError(err, 'Failed to update password.'));
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleVerifyOtp = async (e) => {
+  const handleVerifyOtp = async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault();
     setError('');
     setSuccess('');
     setIsLoading(true);
     try {
-      const res = await v1Api.post('/auth/otp/verify', {
+      const res = await v1Api.post<unknown>('/auth/otp/verify', {
         email: otpEmail,
         otp: otp.trim(),
         platform: 'web',
       });
-      if (res.data.authenticated) {
+      const parsed = OtpVerifyResponseSchema.safeParse(res.data);
+      if (parsed.success && parsed.data.authenticated) {
         setSuccess('Login successful!');
         setTimeout(() => {
           navigate('/employee/dashboard');
         }, 700);
       }
     } catch (err) {
-      const apiMsg = err.response?.data?.error?.message || err.response?.data?.error;
-      setError(apiMsg || 'Verification failed');
+      setError(extractApiError(err, 'Verification failed'));
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleResendOtp = async () => {
+  const handleResendOtp = async (): Promise<void> => {
     setError('');
     setSuccess('');
     setIsResending(true);
     try {
-      const res = await v1Api.post('/auth/otp/request', { email: otpEmail });
-      setSuccess(res.data.message);
+      const res = await v1Api.post<unknown>('/auth/otp/request', { email: otpEmail });
+      const parsed = OtpRequestResponseSchema.safeParse(res.data);
+      setSuccess((parsed.success && parsed.data.message) || 'OTP resent.');
     } catch (err) {
-      const apiMsg = err.response?.data?.error?.message || err.response?.data?.error;
-      setError(apiMsg || 'Failed to resend OTP');
+      setError(extractApiError(err, 'Failed to resend OTP'));
     } finally {
       setIsResending(false);
     }
@@ -174,7 +195,6 @@ const Login = () => {
         data-astryx-theme="neutral"
         className="dark relative min-h-screen overflow-hidden bg-[#09090B] text-zinc-50 flex flex-col items-center justify-center p-4 sm:p-6"
       >
-        {/* Architectural Obsidian Backdrop + Glow */}
         <div
           className="pointer-events-none fixed inset-0 bg-arch-grid opacity-55"
           aria-hidden="true"
@@ -188,15 +208,12 @@ const Login = () => {
           aria-hidden="true"
         />
 
-        {/* Diagonal White Glowing Shooting Stars (Left-Top -> Right-Bottom) */}
         <ShootingStars variant="white-mini" />
 
-        {/* Centered Glassmorphic Card */}
         <div className="relative z-10 w-full max-w-[408px]">
           <div className="rounded-2xl border border-white/12 bg-zinc-900/80 backdrop-blur-2xl shadow-[0_24px_80px_-20px_rgba(0,0,0,0.92)] ring-1 ring-white/5 overflow-hidden">
             <div className="h-[1px] w-full bg-gradient-to-r from-transparent via-white/30 to-transparent" />
             <div className="p-6 sm:p-8">
-              {/* Transparent Brand Header */}
               <div className="text-center mb-6">
                 <div className="flex justify-center mb-4">
                   <CronsLogo mode="dark" className="w-40 sm:w-44 h-auto opacity-95" />

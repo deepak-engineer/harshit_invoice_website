@@ -1,5 +1,6 @@
 import React from 'react';
 import { ClipboardCheck, ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react';
+import type { AttendanceRecord, AttendanceStatus } from '@crons/shared';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Selector } from '@astryxdesign/core/Selector';
@@ -13,11 +14,35 @@ import {
   ConfirmDialog,
   SkeletonTable,
 } from '../../components/ui/AstryxUI';
+import type { DataTableColumn } from '../../components/ui/DataTable';
+import { extractApiError } from '../../utils/api';
 import { useAttendancePage } from '../../features/attendance/hooks/useAttendancePage';
 import { AttendanceReviewQueue } from '../../features/attendance/components/AttendanceReviewQueue';
 import { AttendanceReviewModal } from '../../features/attendance/components/AttendanceReviewModal';
 import { AttendanceOverrideModal } from '../../features/attendance/components/AttendanceOverrideModal';
 import { AttendanceCalendarGrid } from '../../features/attendance/components/AttendanceCalendarGrid';
+
+type OverrideStatus = 'PRESENT' | 'HALF_DAY' | 'ABSENT' | 'PENDING_REVIEW' | 'REJECTED';
+
+function toTableOverrideStatus(status: AttendanceStatus): OverrideStatus {
+  if (status === 'HALF_DAY' || status === 'ABSENT' || status === 'REJECTED') {
+    return status;
+  }
+  return 'PRESENT';
+}
+
+function toCalendarOverrideStatus(status: AttendanceStatus): OverrideStatus {
+  if (
+    status === 'PRESENT' ||
+    status === 'HALF_DAY' ||
+    status === 'ABSENT' ||
+    status === 'PENDING_REVIEW' ||
+    status === 'REJECTED'
+  ) {
+    return status;
+  }
+  return 'PRESENT';
+}
 
 const STATUS_OPTIONS = [
   { value: 'ALL', label: 'All Statuses' },
@@ -29,10 +54,10 @@ const STATUS_OPTIONS = [
   { value: 'REJECTED', label: 'Rejected' },
 ];
 
-const AttendancePage = () => {
+const AttendancePage: React.FC = () => {
   const a = useAttendancePage();
 
-  const columns = [
+  const columns: ReadonlyArray<DataTableColumn<AttendanceRecord>> = [
     {
       key: 'employee',
       header: 'Employee',
@@ -72,7 +97,7 @@ const AttendancePage = () => {
                 initial: {
                   employee_id: r.employee_id,
                   date: r.attendance_date,
-                  status: r.status === 'OPEN' || r.status === 'PENDING_REVIEW' ? 'PRESENT' : r.status,
+                  status: toTableOverrideStatus(r.status),
                   reason: r.review_reason || '',
                 },
               })
@@ -91,7 +116,7 @@ const AttendancePage = () => {
   ];
 
   if (a.isError) {
-    return <ErrorState title="Unable to load attendance workspace" message={a.error?.message} onRetry={a.refetch} />;
+    return <ErrorState title="Unable to load attendance workspace" message={extractApiError(a.error)} onRetry={a.refetch} />;
   }
 
   return (
@@ -124,7 +149,14 @@ const AttendancePage = () => {
           a.setStatusFilter('ALL');
         }}
       >
-        <SegmentedControl value={a.tab} onChange={a.selectTab} label="Attendance view mode" size="sm">
+        <SegmentedControl
+          value={a.tab}
+          onChange={(v) => {
+            if (v === 'review' || v === 'log' || v === 'calendar') a.selectTab(v);
+          }}
+          label="Attendance view mode"
+          size="sm"
+        >
           <SegmentedControlItem value="review" label={`Review Queue (${a.queue.length})`} />
           <SegmentedControlItem value="log" label={`Log Table (${a.records.length})`} />
           <SegmentedControlItem value="calendar" label="Calendar" />
@@ -165,7 +197,7 @@ const AttendancePage = () => {
                   initial: {
                     employee_id: rec.employee_id,
                     date: rec.attendance_date,
-                    status: rec.status === 'OPEN' ? 'PRESENT' : rec.status,
+                    status: toCalendarOverrideStatus(rec.status),
                     reason: rec.review_reason || '',
                   },
                 })

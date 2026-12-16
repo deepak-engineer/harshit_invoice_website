@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import axios from 'axios';
 import {
   MapPin,
   CheckCircle,
@@ -7,19 +8,34 @@ import {
   Clock,
   RefreshCw,
 } from 'lucide-react';
+import type { AttendanceRecord, EmployeeProfile, PaginatedAttendanceResponse } from '@crons/shared';
 import { Button } from '@astryxdesign/core/Button';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Badge } from '@astryxdesign/core/Badge';
 import { PageHeader, AppCard, StatusBadge, LoadingView } from '../../components/ui/AstryxUI';
-import { v1Api } from '../../utils/api';
+import { extractApiError, v1Api } from '../../utils/api';
 import { toIstDate, formatIstDateTime } from '@crons/shared';
 import toast from 'react-hot-toast';
 
 const TARGET_ACCURACY_METERS = 50;
 const FIX_WAIT_MS = 20000;
 
-function generateUuid() {
+interface GpsFix {
+  lat: number;
+  lng: number;
+  accuracy_m: number;
+  captured_at: string;
+}
+
+interface ApprovalOffer {
+  action: 'check-in' | 'check-out';
+  fix: GpsFix;
+  code: string;
+  reason: string;
+}
+
+function generateUuid(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
   }
@@ -30,7 +46,7 @@ function generateUuid() {
   });
 }
 
-function getWebDeviceId() {
+function getWebDeviceId(): string {
   const key = 'crons_web_device_id';
   let id = localStorage.getItem(key);
   if (!id || id.length < 3) {
@@ -40,18 +56,18 @@ function getWebDeviceId() {
   return id;
 }
 
-function acquireBestGpsFix(onUpdate) {
+function acquireBestGpsFix(onUpdate?: (fix: GpsFix) => void): Promise<GpsFix> {
   return new Promise((resolve, reject) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       reject(new Error('Geolocation is not supported by your browser.'));
       return;
     }
 
-    let bestFix = null;
+    let bestFix: GpsFix | null = null;
     let settled = false;
-    let watchId = null;
+    let watchId: number | null = null;
 
-    const finish = () => {
+    const finish = (): void => {
       if (settled) return;
       settled = true;
       if (watchId !== null) {
@@ -68,7 +84,7 @@ function acquireBestGpsFix(onUpdate) {
 
     watchId = navigator.geolocation.watchPosition(
       (pos) => {
-        const fix = {
+        const fix: GpsFix = {
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
           accuracy_m: Number(pos.coords.accuracy ?? 999),
@@ -97,28 +113,39 @@ function acquireBestGpsFix(onUpdate) {
         enableHighAccuracy: true,
         maximumAge: 0,
         timeout: FIX_WAIT_MS,
-      }
+      },
     );
   });
 }
 
-const AttendanceFlow = () => {
-  const [employee, setEmployee] = useState(null);
-  const [openAttendance, setOpenAttendance] = useState(null);
-  const [todayAttendance, setTodayAttendance] = useState(null);
-  const [loading, setLoading] = useState(true);
+function extractApiCode(err: unknown): string {
+  if (!axios.isAxiosError(err)) return '';
+  const data: unknown = err.response?.data;
+  if (typeof data !== 'object' || data === null) return '';
+  const nested = 'error' in data ? data.error : null;
+  if (typeof nested === 'object' && nested !== null && 'code' in nested && typeof nested.code === 'string') {
+    return nested.code;
+  }
+  return '';
+}
 
-  const [selectedSiteId, setSelectedSiteId] = useState('');
-  const [processing, setProcessing] = useState(false);
-  const [gpsStatus, setGpsStatus] = useState('');
-  const [lastFix, setLastFix] = useState(null);
-  const [approvalOffer, setApprovalOffer] = useState(null); // { action: 'check-in'|'check-out', reason: string, code: string }
+const AttendanceFlow: React.FC = () => {
+  const [employee, setEmployee] = useState<EmployeeProfile | null>(null);
+  const [openAttendance, setOpenAttendance] = useState<AttendanceRecord | null>(null);
+  const [todayAttendance, setTodayAttendance] = useState<AttendanceRecord | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
 
-  const fetchMe = useCallback(async () => {
+  const [selectedSiteId, setSelectedSiteId] = useState<string>('');
+  const [processing, setProcessing] = useState<boolean>(false);
+  const [gpsStatus, setGpsStatus] = useState<string>('');
+  const [lastFix, setLastFix] = useState<GpsFix | null>(null);
+  const [approvalOffer, setApprovalOffer] = useState<ApprovalOffer | null>(null);
+
+  const fetchMe = useCallback(async (): Promise<void> => {
     try {
       const [meRes, attRes] = await Promise.all([
-        v1Api.get('/me'),
-        v1Api.get('/me/attendance', { params: { per_page: 20 } }),
+        v1Api.get<EmployeeProfile>('/me'),
+        v1Api.get<PaginatedAttendanceResponse>('/me/attendance', { params: { per_page: 20 } }),
       ]);
       const empData = meRes.data;
       setEmployee(empData);
@@ -130,8 +157,9 @@ const AttendanceFlow = () => {
       setOpenAttendance(openRec);
       setTodayAttendance(todayRec);
 
-      if (empData?.sites?.length === 1 && !selectedSiteId) {
-        setSelectedSiteId(String(empData.sites[0].id));
+      const firstSite = empData?.sites?.[0];
+      if (empData?.sites?.length === 1 && firstSite && !selectedSiteId) {
+        setSelectedSiteId(String(firstSite.id));
       }
     } catch {
       toast.error('Failed to load attendance profile.');
@@ -144,7 +172,11 @@ const AttendanceFlow = () => {
     fetchMe();
   }, [fetchMe]);
 
-  const submitAction = async (action, requestApproval = false, reusedFix = null) => {
+  const submitAction = async (
+    action: 'check-in' | 'check-out',
+    requestApproval = false,
+    reusedFix: GpsFix | null = null,
+  ): Promise<void> => {
     if (action === 'check-in' && !selectedSiteId) {
       toast.error('Please select your site first.');
       return;
@@ -193,7 +225,7 @@ const AttendanceFlow = () => {
       const endpoint = action === 'check-in' ? '/me/attendance/check-in' : '/me/attendance/check-out';
       setGpsStatus(action === 'check-in' ? 'Recording check-in...' : 'Recording check-out...');
 
-      const res = await v1Api.post(endpoint, payload, {
+      const res = await v1Api.post<{ message?: string }>(endpoint, payload, {
         headers: { 'Idempotency-Key': clientUuid },
       });
 
@@ -201,9 +233,8 @@ const AttendanceFlow = () => {
       setGpsStatus('');
       await fetchMe();
     } catch (error) {
-      const apiErr = error?.response?.data?.error;
-      const code = apiErr?.code || '';
-      const msg = apiErr?.message || error.message || 'Attendance submission failed.';
+      const code = extractApiCode(error);
+      const msg = extractApiError(error, 'Attendance submission failed.');
 
       if ((code === 'LOW_GPS_ACCURACY' || code === 'DEVICE_MISMATCH') && lastFix && !requestApproval) {
         setApprovalOffer({ action, fix: lastFix, code, reason: msg });
@@ -337,9 +368,10 @@ const AttendanceFlow = () => {
             <div className="flex items-center gap-2">
               <StatusBadge status={completedRecord.status} />
               {completedRecord.working_minutes > 0 && (
-                <Badge variant="neutral" size="sm">
-                  {Math.floor(completedRecord.working_minutes / 60)}h {completedRecord.working_minutes % 60}m
-                </Badge>
+                <Badge
+                  variant="neutral"
+                  label={`${Math.floor(completedRecord.working_minutes / 60)}h ${completedRecord.working_minutes % 60}m`}
+                />
               )}
             </div>
             {Array.isArray(completedRecord.review_flags) && completedRecord.review_flags.length > 0 && (
@@ -363,7 +395,7 @@ const AttendanceFlow = () => {
             </div>
             <Button
               type="button"
-              variant="danger"
+              variant="destructive"
               size="lg"
               width="100%"
               icon={<Navigation className="w-4 h-4" />}

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { z } from 'zod';
 import { Plus, Shield, ShieldOff, Key, Users, Copy, Check } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Button } from '@astryxdesign/core/Button';
@@ -8,25 +9,44 @@ import { Banner } from '@astryxdesign/core/Banner';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { PageHeader, AppModal, LoadingView } from '../../components/ui/AstryxUI';
-import api from '../../utils/api';
+import api, { extractApiError } from '../../utils/api';
 
-const AdminManagement = () => {
-  const [admins, setAdmins] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [resetTarget, setResetTarget] = useState(null);
-  const [issuedSecret, setIssuedSecret] = useState(null);
-  const [copied, setCopied] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [formData, setFormData] = useState({
+const AdminAccountSchema = z.object({
+  id: z.coerce.number().int(),
+  username: z.string(),
+  is_super_admin: z.union([z.number(), z.boolean()]).default(0),
+  must_change_password: z.union([z.number(), z.boolean()]).default(0),
+  is_active: z.union([z.number(), z.boolean()]).default(1),
+});
+
+type AdminAccount = z.infer<typeof AdminAccountSchema>;
+
+interface IssuedSecretState {
+  username: string;
+  temporaryPassword: string;
+  mode: 'created' | 'reset';
+}
+
+const isFlagTrue = (v: number | boolean): boolean => v === true || Number(v) === 1;
+
+const AdminManagement: React.FC = () => {
+  const [admins, setAdmins] = useState<AdminAccount[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
+  const [resetTarget, setResetTarget] = useState<AdminAccount | null>(null);
+  const [issuedSecret, setIssuedSecret] = useState<IssuedSecretState | null>(null);
+  const [copied, setCopied] = useState<boolean>(false);
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  const [formData, setFormData] = useState<{ username: string; is_super_admin: boolean }>({
     username: '',
     is_super_admin: false,
   });
 
-  const fetchAdmins = useCallback(async () => {
+  const fetchAdmins = useCallback(async (): Promise<void> => {
     try {
-      const res = await api.get('/superadmin/admins');
-      setAdmins(res.data);
+      const res = await api.get<unknown>('/superadmin/admins');
+      const parsed = z.array(AdminAccountSchema).safeParse(res.data);
+      setAdmins(parsed.success ? parsed.data : []);
     } catch {
       toast.error('Failed to fetch admins');
     } finally {
@@ -38,61 +58,63 @@ const AdminManagement = () => {
     fetchAdmins();
   }, [fetchAdmins]);
 
-  const handleToggleStatus = async (id, currentStatus) => {
+  const handleToggleStatus = async (id: number, currentStatus: boolean): Promise<void> => {
     try {
       await api.put(`/superadmin/admins/${id}/toggle`, { is_active: currentStatus ? 0 : 1 });
       toast.success(`Admin ${currentStatus ? 'blocked' : 'unblocked'} successfully`);
       fetchAdmins();
     } catch (error) {
-      toast.error(error.response?.data?.error || 'Failed to toggle status');
+      toast.error(extractApiError(error, 'Failed to toggle status'));
     }
   };
 
-  const handleCreateAdmin = async (e) => {
+  const handleCreateAdmin = async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault();
     setSubmitting(true);
     try {
-      const res = await api.post('/superadmin/admins', {
+      const res = await api.post<{ temporary_password?: string }>('/superadmin/admins', {
         username: formData.username.trim(),
         is_super_admin: formData.is_super_admin ? 1 : 0,
       });
       setIsModalOpen(false);
       setIssuedSecret({
         username: formData.username.trim(),
-        temporaryPassword: res.data.temporary_password,
+        temporaryPassword: res.data?.temporary_password || '',
         mode: 'created',
       });
       setCopied(false);
       fetchAdmins();
     } catch (error) {
-      toast.error(error.response?.data?.error || 'Failed to create admin');
+      toast.error(extractApiError(error, 'Failed to create admin'));
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleConfirmResetPassword = async () => {
+  const handleConfirmResetPassword = async (): Promise<void> => {
     if (!resetTarget) return;
     setSubmitting(true);
     try {
-      const res = await api.put(`/superadmin/admins/${resetTarget.id}/reset-password`);
+      const res = await api.put<{ temporary_password?: string }>(
+        `/superadmin/admins/${resetTarget.id}/reset-password`,
+      );
       const targetName = resetTarget.username;
       setResetTarget(null);
       setIssuedSecret({
         username: targetName,
-        temporaryPassword: res.data.temporary_password,
+        temporaryPassword: res.data?.temporary_password || '',
         mode: 'reset',
       });
       setCopied(false);
       fetchAdmins();
     } catch (error) {
-      toast.error(error.response?.data?.error || 'Failed to reset password');
+      toast.error(extractApiError(error, 'Failed to reset password'));
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleCopyTempPassword = async () => {
+  const handleCopyTempPassword = async (): Promise<void> => {
     if (!issuedSecret?.temporaryPassword) return;
     try {
       await navigator.clipboard.writeText(issuedSecret.temporaryPassword);
@@ -103,7 +125,7 @@ const AdminManagement = () => {
     }
   };
 
-  const openCreateModal = () => {
+  const openCreateModal = (): void => {
     setFormData({ username: '', is_super_admin: false });
     setIsModalOpen(true);
   };
@@ -141,66 +163,70 @@ const AdminManagement = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-200/60 dark:divide-white/8">
-              {admins.map((admin) => (
-                <tr
-                  key={admin.id}
-                  className="hover:bg-zinc-50/70 dark:hover:bg-white/[0.03] transition-colors"
-                >
-                  <td className="px-6 py-4 font-semibold text-zinc-950 dark:text-zinc-50">
-                    {admin.username}
-                  </td>
-                  <td className="px-6 py-4">
-                    <Badge
-                      variant={admin.is_super_admin == 1 ? 'purple' : 'neutral'}
-                      label={admin.is_super_admin == 1 ? 'Super Admin' : 'Admin'}
-                    />
-                  </td>
-                  <td className="px-6 py-4">
-                    <Badge
-                      variant={admin.must_change_password == 1 ? 'yellow' : 'neutral'}
-                      label={admin.must_change_password == 1 ? 'Rotation Required' : 'Configured'}
-                    />
-                  </td>
-                  <td className="px-6 py-4">
-                    <Badge
-                      variant={admin.is_active == 1 ? 'green' : 'red'}
-                      label={admin.is_active == 1 ? 'Active' : 'Blocked'}
-                    />
-                  </td>
-                  <td className="px-6 py-4 text-right">
-                    <div className="flex items-center justify-end gap-2">
-                      <IconButton
-                        variant="secondary"
-                        size="sm"
-                        label="Reset Temp Password"
-                        tooltip="Reset Temp Password"
-                        icon={<Key className="w-4 h-4" />}
-                        onClick={() => setResetTarget(admin)}
+              {admins.map((admin) => {
+                const isSuper = isFlagTrue(admin.is_super_admin);
+                const mustChange = isFlagTrue(admin.must_change_password);
+                const isActive = isFlagTrue(admin.is_active);
+                return (
+                  <tr
+                    key={admin.id}
+                    className="hover:bg-zinc-50/70 dark:hover:bg-white/[0.03] transition-colors"
+                  >
+                    <td className="px-6 py-4 font-semibold text-zinc-950 dark:text-zinc-50">
+                      {admin.username}
+                    </td>
+                    <td className="px-6 py-4">
+                      <Badge
+                        variant={isSuper ? 'purple' : 'neutral'}
+                        label={isSuper ? 'Super Admin' : 'Admin'}
                       />
-                      <IconButton
-                        variant={admin.is_active == 1 ? 'destructive' : 'secondary'}
-                        size="sm"
-                        label={admin.is_active == 1 ? 'Block Admin' : 'Unblock Admin'}
-                        tooltip={admin.is_active == 1 ? 'Block Admin' : 'Unblock Admin'}
-                        icon={
-                          admin.is_active == 1 ? (
-                            <ShieldOff className="w-4 h-4" />
-                          ) : (
-                            <Shield className="w-4 h-4" />
-                          )
-                        }
-                        onClick={() => handleToggleStatus(admin.id, admin.is_active == 1)}
+                    </td>
+                    <td className="px-6 py-4">
+                      <Badge
+                        variant={mustChange ? 'yellow' : 'neutral'}
+                        label={mustChange ? 'Rotation Required' : 'Configured'}
                       />
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td className="px-6 py-4">
+                      <Badge
+                        variant={isActive ? 'green' : 'red'}
+                        label={isActive ? 'Active' : 'Blocked'}
+                      />
+                    </td>
+                    <td className="px-6 py-4 text-right">
+                      <div className="flex items-center justify-end gap-2">
+                        <IconButton
+                          variant="secondary"
+                          size="sm"
+                          label="Reset Temp Password"
+                          tooltip="Reset Temp Password"
+                          icon={<Key className="w-4 h-4" />}
+                          onClick={() => setResetTarget(admin)}
+                        />
+                        <IconButton
+                          variant={isActive ? 'destructive' : 'secondary'}
+                          size="sm"
+                          label={isActive ? 'Block Admin' : 'Unblock Admin'}
+                          tooltip={isActive ? 'Block Admin' : 'Unblock Admin'}
+                          icon={
+                            isActive ? (
+                              <ShieldOff className="w-4 h-4" />
+                            ) : (
+                              <Shield className="w-4 h-4" />
+                            )
+                          }
+                          onClick={() => handleToggleStatus(admin.id, isActive)}
+                        />
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
       </div>
 
-      {/* Create Admin Modal (server generates one-time temp password) */}
       <AppModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
@@ -241,7 +267,6 @@ const AdminManagement = () => {
         </form>
       </AppModal>
 
-      {/* Confirm Password Reset Modal */}
       <AppModal
         isOpen={!!resetTarget}
         onClose={() => setResetTarget(null)}
@@ -266,7 +291,6 @@ const AdminManagement = () => {
         </p>
       </AppModal>
 
-      {/* One-Time Temporary Password Display Modal */}
       <AppModal
         isOpen={!!issuedSecret}
         onClose={() => setIssuedSecret(null)}

@@ -3,25 +3,42 @@ import { Upload, X } from 'lucide-react';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { AppModal } from '../../components/ui/AstryxUI';
-import api from '../../utils/api';
+import api, { extractApiError } from '../../utils/api';
 import toast from 'react-hot-toast';
 
-const PhotoUploadModal = ({ employee, onClose, onComplete }) => {
-  const [processing, setProcessing] = useState(false);
-  const [preview, setPreview] = useState(null);
+export interface PhotoUploadEmployee extends Record<string, unknown> {
+  id: number;
+  name: string;
+}
 
-  const handlePhotoChange = (e) => {
-    const selectedFile = e.target.files[0];
+export interface PhotoUploadModalProps {
+  employee: PhotoUploadEmployee;
+  onClose: () => void;
+  onComplete: () => void;
+}
+
+const PhotoUploadModal: React.FC<PhotoUploadModalProps> = ({
+  employee,
+  onClose,
+  onComplete,
+}) => {
+  const [processing, setProcessing] = useState<boolean>(false);
+  const [preview, setPreview] = useState<string | null>(null);
+
+  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>): void => {
+    const selectedFile = e.target.files?.[0];
     if (selectedFile) {
       const reader = new FileReader();
       reader.onloadend = () => {
-        setPreview(reader.result);
+        if (typeof reader.result === 'string') {
+          setPreview(reader.result);
+        }
       };
       reader.readAsDataURL(selectedFile);
     }
   };
 
-  const uploadPhoto = async () => {
+  const uploadPhoto = async (): Promise<void> => {
     if (!preview) {
       toast.error('Please select a photo first');
       return;
@@ -36,7 +53,7 @@ const PhotoUploadModal = ({ employee, onClose, onComplete }) => {
       onComplete();
     } catch (error) {
       console.error(error);
-      toast.error('Failed to upload photo');
+      toast.error(extractApiError(error, 'Failed to upload photo'));
     } finally {
       setProcessing(false);
     }
