@@ -1,0 +1,53 @@
+name: Web & Shared CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'frontend/**'
+      - 'packages/shared/**'
+      - 'docs/openapi.yaml'
+      - '.github/workflows/web-ci.yml'
+  pull_request:
+    paths:
+      - 'frontend/**'
+      - 'packages/shared/**'
+      - 'docs/openapi.yaml'
+      - '.github/workflows/web-ci.yml'
+
+jobs:
+  web-build-and-check:
+    name: Shared OpenAPI Contract & Frontend Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install, Regenerate & Test @crons/shared
+        working-directory: packages/shared
+        run: |
+          npm ci --ignore-scripts --no-fund
+          npm run generate
+          git diff --exit-code src/generated/
+          npm run typecheck
+          npm test
+
+      - name: Lint, Guardrails & Build Web Portal
+        working-directory: frontend
+        run: |
+          npm ci --no-fund
+          npm run lint
+          if grep -rnE "FileReader|accept=\"image|receipt_photo|react-webcam|ShootingStars|bg-arch-grid" src/pages/employee/; then
+            echo "ERROR: Forbidden legacy upload or decoration found in employee portal."
+            exit 1
+          fi
+          if grep -rnE "ShootingStars|bg-arch-grid" src/features/ src/pages/admin/ src/components/Layout.jsx; then
+            echo "ERROR: ShootingStars or arch-grid found inside authenticated workspace."
+            exit 1
+          fi
+          npm run build

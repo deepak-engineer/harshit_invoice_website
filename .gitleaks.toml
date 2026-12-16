@@ -1,0 +1,16 @@
+title = "Crons Invoice & Workforce Gitleaks Config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allowlist strictly scoped to test fixtures (fake unit-test keys) and pre-Phase-0 rotated commits documented in docs/audit.md"
+paths = [
+  '''^backend/tests/''',
+  '''^packages/shared/tests/''',
+  '''^docs/''',
+  '''\.env\.example$''',
+]
+regexes = [
+  '''phase[0-9]-[a-z-]+-secret-at-least-32-chars!!''',
+]

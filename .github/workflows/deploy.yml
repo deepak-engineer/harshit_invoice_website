@@ -1,273 +1,200 @@
-name: Deploy to Hostinger
+name: Ordered Production Deploy (Backend -> Web)
 
 on:
   push:
-    branches:
-      - main  # This runs the deployment whenever you push to the 'main' branch
-  workflow_dispatch:  # Allow manual trigger from GitHub Actions tab
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'invoice_backend/**'
+      - 'frontend/**'
+      - 'packages/shared/**'
+      - '.github/workflows/deploy.yml'
+  workflow_dispatch:
 
 concurrency:
   group: deploy-hostinger
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
-  build-and-deploy:
-    name: Build React & Deploy via FTP
+  detect-changes-and-verify:
+    name: Verify Contracts, PHPUnit & Detect Changed Layers
     runs-on: ubuntu-latest
-    timeout-minutes: 8
-
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      web: ${{ steps.filter.outputs.web }}
     steps:
-      - name: Checkout Code
+      - name: Checkout repository
         uses: actions/checkout@v4
-
-      # 1. Setup Node.js to build the frontend
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          fetch-depth: 2
 
-      # 2. Install dependencies and build React app
-      - name: Build Frontend
+      - name: Detect changed deploy layers
+        id: filter
         run: |
-          cd frontend
-          npm install
-          npm run build
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+            echo "web=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          CHANGED="$(git diff --name-only HEAD~1 HEAD 2>/dev/null || echo "")"
+          if echo "$CHANGED" | grep -qE '^(backend/|invoice_backend/|\.github/workflows/deploy\.yml)'; then
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "backend=false" >> "$GITHUB_OUTPUT"
+          fi
+          if echo "$CHANGED" | grep -qE '^(frontend/|packages/shared/|\.github/workflows/deploy\.yml)'; then
+            echo "web=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "web=false" >> "$GITHUB_OUTPUT"
+          fi
 
-      # 3. Setup PHP to install backend dependencies
-      - name: Setup PHP
+      - name: Setup PHP 8.2
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.2'
           extensions: mbstring, xml, ctype, iconv, intl, pdo_sqlite, dom, filter, gd, json, libxml, SimpleXML, xmlreader, xmlwriter, zip, zlib
-          coverage: none
 
-      # 4. Install backend dependencies using Composer
-      - name: Install Backend Dependencies
+      - name: Install Composer Dev & Run PHPUnit
+        run: |
+          (cd invoice_backend && php composer.phar install --no-interaction --prefer-dist)
+          php invoice_backend/vendor/bin/phpunit -c backend/phpunit.xml
+
+      - name: Setup Node.js 24 & Test Shared + Web Build
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: |
+          (cd packages/shared && npm ci --ignore-scripts --no-fund && npm run typecheck && npm test)
+          (cd frontend && npm ci --no-fund && npm run lint && npm run build)
+
+  deploy-backend:
+    name: 1. Deploy Backend & Run Migrations
+    needs: detect-changes-and-verify
+    if: needs.detect-changes-and-verify.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.2 & Production Vendor Package
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring, xml, ctype, iconv, intl, dom, filter, gd, json, libxml, SimpleXML, xmlreader, xmlwriter, zip, zlib
+
+      - name: Prepare Backend Artifact (Never overwrites outside-webroot .env or uploads)
         run: |
           cd invoice_backend
-          composer install --no-dev --optimize-autoloader
+          php composer.phar install --no-dev --optimize-autoloader --no-interaction
+          cd ..
+          mkdir -p deploy_backend/invoice_backend deploy_backend/backend
+          cp -r backend/. deploy_backend/backend/
+          cp -r invoice_backend/. deploy_backend/invoice_backend/
+          rm -rf deploy_backend/invoice_backend/.env deploy_backend/invoice_backend/tests deploy_backend/invoice_backend/error.log deploy_backend/invoice_backend/vendor
+          rm -rf deploy_backend/backend/tests
 
-      # 5. Prepare the final deploy folder (package vendor as zip if needed)
-      - name: Prepare Deployment Folder
-        run: |
-          mkdir -p deploy_folder
-          cp -a frontend/dist/. deploy_folder/
-
-          printf '%s\n' \
-            'DirectoryIndex index.html index.php' \
-            '<IfModule mod_rewrite.c>' \
-            '  RewriteEngine On' \
-            '  RewriteBase /' \
-            '  RewriteRule ^index\.html$ - [L]' \
-            '  RewriteCond %{REQUEST_URI} !^/invoice_backend/' \
-            '  RewriteCond %{REQUEST_FILENAME} !-f' \
-            '  RewriteCond %{REQUEST_FILENAME} !-d' \
-            '  RewriteRule . /index.html [L]' \
-            '</IfModule>' > deploy_folder/.htaccess
-
-          cp -r invoice_backend deploy_folder/
-          rm -rf deploy_folder/invoice_backend/.git* deploy_folder/invoice_backend/tests deploy_folder/invoice_backend/error.log deploy_folder/invoice_backend/composer.phar
-
-          # Check whether server already has matching vendor/ for composer.lock
           LOCK_HASH="$(sha256sum invoice_backend/composer.lock | awk '{print $1}')"
-          REMOTE_HASH="$(curl -ksS --fail --max-time 8 https://invoice.crons.online/invoice_backend/vendor_version.txt 2>/dev/null || curl -sS --fail --max-time 8 -H "Host: invoice.crons.online" http://88.222.243.32/invoice_backend/vendor_version.txt 2>/dev/null || echo "")"
-          AUTOLOAD_CODE="$(curl -ksS -o /dev/null -w '%{http_code}' --max-time 8 https://invoice.crons.online/invoice_backend/vendor/autoload.php 2>/dev/null || curl -sS -o /dev/null -w '%{http_code}' --max-time 8 -H "Host: invoice.crons.online" http://88.222.243.32/invoice_backend/vendor/autoload.php 2>/dev/null || echo "000")"
-
-          rm -rf deploy_folder/invoice_backend/vendor
-          if [[ "$REMOTE_HASH" == "$LOCK_HASH" && "$AUTOLOAD_CODE" == "200" ]]; then
+          REMOTE_HASH="$(curl -fsS --max-time 8 https://invoice.crons.online/invoice_backend/vendor_version.txt 2>/dev/null || echo "")"
+          if [[ "$REMOTE_HASH" == "$LOCK_HASH" ]]; then
             echo "NEED_VENDOR=false" >> "$GITHUB_ENV"
-            echo "Server vendor/ is up to date ($LOCK_HASH); skipping vendor upload."
           else
             echo "NEED_VENDOR=true" >> "$GITHUB_ENV"
             DEPLOY_TOKEN="$(openssl rand -hex 24)"
             echo "DEPLOY_TOKEN=$DEPLOY_TOKEN" >> "$GITHUB_ENV"
-            (cd invoice_backend && zip -rq ../deploy_folder/invoice_backend/vendor.zip vendor)
+            (cd invoice_backend && zip -rq ../deploy_backend/invoice_backend/vendor.zip vendor)
             printf '%s\n' \
               '<?php' \
               "\$expected = '${DEPLOY_TOKEN}';" \
-              "if (!isset(\$_GET['token']) || !hash_equals(\$expected, (string)\$_GET['token'])) {" \
-              "    http_response_code(403);" \
-              "    exit('Forbidden');" \
-              '}' \
-              "\$zipPath = __DIR__ . '/vendor.zip';" \
-              "\$versionFile = __DIR__ . '/vendor_version.txt';" \
-              'try {' \
-              "    if (!class_exists('ZipArchive')) {" \
-              '        http_response_code(500);' \
-              "        exit('ZipArchive extension missing');" \
-              '    }' \
-              '    $zip = new ZipArchive();' \
-              '    if ($zip->open($zipPath) !== true) {' \
-              '        http_response_code(500);' \
-              "        exit('Failed to open vendor.zip');" \
-              '    }' \
-              '    $zip->extractTo(__DIR__);' \
-              '    $zip->close();' \
-              "    file_put_contents(\$versionFile, '${LOCK_HASH}');" \
-              "    echo 'Vendor extracted OK';" \
-              '} finally {' \
-              '    @unlink($zipPath);' \
-              '    @unlink(__FILE__);' \
-              '}' > deploy_folder/invoice_backend/extract_vendor.php
-            echo "Packaged vendor.zip for fast single-file FTP transfer."
+              "if (!isset(\$_GET['token']) || !hash_equals(\$expected, (string)\$_GET['token'])) { http_response_code(403); exit('Forbidden'); }" \
+              "\$zipPath = __DIR__ . '/vendor.zip'; \$zip = new ZipArchive();" \
+              "if (\$zip->open(\$zipPath) !== true) { http_response_code(500); exit('Failed'); }" \
+              "\$zip->extractTo(__DIR__); \$zip->close();" \
+              "file_put_contents(__DIR__ . '/vendor_version.txt', '${LOCK_HASH}');" \
+              "@unlink(\$zipPath); @unlink(__FILE__); echo 'Vendor updated';" > deploy_backend/invoice_backend/extract_vendor.php
           fi
 
-      # 5.2 Configure Backend .env from GitHub Secrets (if provided)
-      - name: Configure Backend Environment
+      - name: Validate & Sync Backend via FTPS
         env:
-          DB_HOST: ${{ secrets.DB_HOST || secrets.MYSQL_HOST }}
-          DB_NAME: ${{ secrets.DB_NAME || secrets.DATABASE_NAME || secrets.MYSQL_DATABASE }}
-          DB_USER: ${{ secrets.DB_USER || secrets.DB_USERNAME || secrets.DATABASE_USER || secrets.MYSQL_USER }}
-          DB_PASS: ${{ secrets.DB_PASS || secrets.DB_PASSWORD || secrets.DATABASE_PASSWORD || secrets.MYSQL_PASSWORD }}
-          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
-          RESEND_FROM_EMAIL: ${{ secrets.RESEND_FROM_EMAIL }}
-        run: |
-          if [[ -n "$DB_PASS" ]]; then
-            DB_HOST="$(echo "${DB_HOST:-localhost}" | xargs)"
-            DB_NAME="$(echo "${DB_NAME:-u101035553_invoice}" | xargs)"
-            DB_USER="$(echo "${DB_USER:-u101035553_invoice}" | xargs)"
-            echo "HAS_DB_SECRETS=true" >> "$GITHUB_ENV"
-            {
-              printf 'DB_HOST=%s\n' "$DB_HOST"
-              printf 'DB_NAME=%s\n' "$DB_NAME"
-              printf 'DB_USER=%s\n' "$DB_USER"
-              printf 'DB_PASS=%s\n' "$DB_PASS"
-              if [[ -n "$RESEND_API_KEY" ]]; then printf 'RESEND_API_KEY=%s\n' "$RESEND_API_KEY"; fi
-              if [[ -n "$RESEND_FROM_EMAIL" ]]; then printf 'RESEND_FROM_EMAIL=%s\n' "$RESEND_FROM_EMAIL"; fi
-            } > deploy_folder/invoice_backend/.env
-            echo "Generated deploy_folder/invoice_backend/.env from GitHub Secrets."
-          else
-            echo "HAS_DB_SECRETS=false" >> "$GITHUB_ENV"
-            echo "DB_PASS/DB_PASSWORD GitHub Secret not set; preserving existing server .env."
-          fi
-
-      # 5.5 Validate & Sanitize FTP Server Secret Format + Test Port 21
-      - name: Validate FTP Server Secret Format
-        run: |
-          SERVER="${{ secrets.FTP_SERVER }}"
-          SERVER="$(echo "$SERVER" | xargs)"
-          SERVER="${SERVER#ftp://}"
-          SERVER="${SERVER#ftps://}"
-          SERVER="${SERVER#http://}"
-          SERVER="${SERVER#https://}"
-          SERVER="${SERVER%%/*}"
-          if [[ "$SERVER" =~ ^([^:]+):([0-9]+)$ ]]; then
-            SERVER="${BASH_REMATCH[1]}"
-          fi
-          if [[ -z "$SERVER" ]]; then
-            echo "ERROR: FTP_SERVER secret is empty! Add FTP_SERVER (e.g. 147.93.109.66) in GitHub Repo Settings -> Secrets -> Actions."
-            exit 1
-          fi
-          echo "Testing TCP connectivity to FTP port 21..."
-          if ! timeout 8 bash -c "exec 3<>/dev/tcp/${SERVER}/21" 2>/dev/null; then
-            echo "ERROR: Cannot reach FTP port 21 on configured FTP_SERVER! Use your Hostinger FTP IP (e.g. 147.93.109.66 or ftp.invoice.crons.online), not the CDN domain."
-            exit 1
-          fi
-          echo "CLEAN_FTP_SERVER=$SERVER" >> "$GITHUB_ENV"
-          echo "FTP_SERVER port 21 is reachable and validated."
-
-      # 6. Fast Upload to Hostinger using lftp
-      - name: Sync to Hostinger FTP
-        env:
-          FTP_SERVER: ${{ env.CLEAN_FTP_SERVER }}
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
           FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
         run: |
-          if [[ -z "$FTP_USERNAME" || -z "$FTP_PASSWORD" ]]; then
-            echo "ERROR: FTP_USERNAME or FTP_PASSWORD secret is empty!"
+          SERVER="$(echo "$FTP_SERVER" | sed -E 's#^ftps?://##; s#^https?://##; s#/.*##; s#:[0-9]+$##')"
+          if [[ -z "$SERVER" || -z "$FTP_USERNAME" || -z "$FTP_PASSWORD" ]]; then
+            echo "ERROR: Missing FTP_SERVER, FTP_USERNAME, or FTP_PASSWORD secrets."
             exit 1
           fi
+          sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$SERVER" <<'EOF'
+          set cmd:fail-exit yes
+          set ftp:ssl-allow yes
+          set ftp:passive-mode yes
+          set net:timeout 30
+          mirror -R --parallel=4 --no-perms ./deploy_backend/backend domains/invoice.crons.online/backend
+          mirror -R --parallel=4 --no-perms --exclude-glob ".env*" --exclude-glob "uploads/**" --exclude-glob "vendor/**" ./deploy_backend/invoice_backend domains/invoice.crons.online/public_html/invoice_backend
+          bye
+          EOF
 
-          if ! command -v lftp >/dev/null 2>&1; then
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq lftp
-          fi
-
-          USE_SSL="yes"
-          ROOT_LIST=""
-          if ROOT_LIST="$(curl -sS --max-time 20 --ftp-ssl -k --list-only --user "${FTP_USERNAME}:${FTP_PASSWORD}" "ftp://${FTP_SERVER}/" 2>/tmp/ftp_err.log)"; then
-            echo "FTPS login & directory listing succeeded."
-          else
-            echo "FTPS failed ($(cat /tmp/ftp_err.log)); testing plain FTP..."
-            if ROOT_LIST="$(curl -sS --max-time 20 --list-only --user "${FTP_USERNAME}:${FTP_PASSWORD}" "ftp://${FTP_SERVER}/" 2>/tmp/ftp_err2.log)"; then
-              USE_SSL="no"
-              echo "Plain FTP login & directory listing succeeded."
-            else
-              echo "ERROR: Both FTPS and plain FTP failed! Details:"
-              cat /tmp/ftp_err2.log
-              exit 1
-            fi
-          fi
-
-          REMOTE_DIR="."
-          if echo "$ROOT_LIST" | grep -qx "public_html"; then
-            REMOTE_DIR="public_html"
-          elif echo "$ROOT_LIST" | grep -qx "domains"; then
-            DOM_LIST="$(curl -sS --max-time 15 $( [[ "$USE_SSL" == "yes" ]] && echo "--ftp-ssl -k" ) --list-only --user "${FTP_USERNAME}:${FTP_PASSWORD}" "ftp://${FTP_SERVER}/domains/" || true)"
-            if echo "$DOM_LIST" | grep -qx "invoice.crons.online"; then
-              REMOTE_DIR="domains/invoice.crons.online/public_html"
-            fi
-          fi
-          echo "Deploying to remote directory: $REMOTE_DIR"
-
-          ESC_USER="${FTP_USERNAME//\\/\\\\}"
-          ESC_USER="${ESC_USER//\"/\\\"}"
-          ESC_PASS="${FTP_PASSWORD//\\/\\\\}"
-          ESC_PASS="${ESC_PASS//\"/\\\"}"
-
-          EXCLUDE_ENV=""
-          if [[ "${{ env.HAS_DB_SECRETS }}" != "true" ]]; then
-            EXCLUDE_ENV="--exclude-glob invoice_backend/.env"
-          fi
-
-          printf '%s\n' \
-            'set cmd:fail-exit yes' \
-            'set net:timeout 30' \
-            'set net:max-retries 3' \
-            'set net:reconnect-interval-base 3' \
-            'set ftp:passive-mode yes' \
-            'set ssl:verify-certificate no' > /tmp/sync.lftp
-          if [[ "$USE_SSL" == "yes" ]]; then
-            printf '%s\n' \
-              'set ftp:ssl-allow yes' \
-              'set ftp:ssl-force yes' \
-              'set ftp:ssl-protect-data yes' >> /tmp/sync.lftp
-          else
-            printf '%s\n' 'set ftp:ssl-allow no' >> /tmp/sync.lftp
-          fi
-
-          {
-            printf 'open -p 21 "%s"\n' "$FTP_SERVER"
-            printf 'user "%s" "%s"\n' "$ESC_USER" "$ESC_PASS"
-            printf 'cd "%s"\n' "$REMOTE_DIR"
-            printf 'mirror -R --parallel=5 --no-perms --verbose=1 --exclude-glob ".git*" --exclude-glob "invoice_backend/uploads/**" --exclude-glob "invoice_backend/vendor/**" %s ./deploy_folder/ .\n' "$EXCLUDE_ENV"
-            if [[ "${{ env.HAS_DB_SECRETS }}" == "true" ]]; then
-              printf 'put ./deploy_folder/invoice_backend/.env -o invoice_backend/.env\n'
-            fi
-            printf 'set cmd:fail-exit no\n'
-            printf 'rm -f invoice_backend/api/show_env.php invoice_backend/api/test_env.php invoice_backend/api/debug_login.php\n'
-            printf 'rm -f README.md VERSION model_capabilities.yaml GSD-STYLE.md PROJECT_RULES.md .gitignore\n'
-            printf 'rm -r -f frontend adapters scripts .github .agents .agent .gemini .gsd\n'
-            printf 'bye\n'
-          } >> /tmp/sync.lftp
-
-          lftp -f /tmp/sync.lftp
-          rm -f /tmp/sync.lftp /tmp/ftp_err.log /tmp/ftp_err2.log
-
-      # 6.5 Extract vendor.zip on server if uploaded
-      - name: Extract Vendor Dependencies on Server
+      - name: Extract Vendor Dependencies on Server (when lock changed)
         if: env.NEED_VENDOR == 'true'
         run: |
-          echo "Extracting vendor.zip on server..."
-          URL_PATH="/invoice_backend/extract_vendor.php?token=${{ env.DEPLOY_TOKEN }}"
-          RESP="$(curl -ksS --fail --max-time 60 "https://invoice.crons.online${URL_PATH}" 2>/dev/null || curl -sS --fail --max-time 60 -H "Host: invoice.crons.online" "http://88.222.243.32${URL_PATH}" 2>/dev/null || curl -sS --fail --max-time 60 -H "Host: invoice.crons.online" "http://${{ env.CLEAN_FTP_SERVER }}${URL_PATH}")"
-          echo "Extract response: $RESP"
+          curl -fsS --max-time 60 "https://invoice.crons.online/invoice_backend/extract_vendor.php?token=${{ env.DEPLOY_TOKEN }}"
 
-      # 7. Auto-run Database Setup & Migrations
-      - name: Run Database Setup & Migrations
+      - name: Run CLI Migrations Over SSH (when SSH secrets configured)
+        if: ${{ secrets.SSH_HOST != '' && secrets.SSH_USER != '' && secrets.SSH_PRIVATE_KEY != '' }}
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT || '65002' }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
         run: |
-          echo "Triggering database setup and schema updates on invoice.crons.online..."
-          SETUP_RESP="$(curl -ksS --max-time 30 "https://invoice.crons.online/invoice_backend/setup.php" 2>/dev/null || curl -sS --max-time 30 -H "Host: invoice.crons.online" "http://88.222.243.32/invoice_backend/setup.php" 2>/dev/null || curl -sS --max-time 30 -H "Host: invoice.crons.online" "http://${{ env.CLEAN_FTP_SERVER }}/invoice_backend/setup.php" || true)"
-          echo "setup.php response: $SETUP_RESP"
-          SEC_RESP="$(curl -ksS --max-time 30 "https://invoice.crons.online/invoice_backend/api/update_security_schema.php" 2>/dev/null || curl -sS --max-time 30 -H "Host: invoice.crons.online" "http://88.222.243.32/invoice_backend/api/update_security_schema.php" 2>/dev/null || curl -sS --max-time 30 -H "Host: invoice.crons.online" "http://${{ env.CLEAN_FTP_SERVER }}/invoice_backend/api/update_security_schema.php" || true)"
-          echo "update_security_schema.php response: $SEC_RESP"
+          install -m 600 <(printf '%s\n' "$SSH_KEY") /tmp/deploy_key
+          ssh -i /tmp/deploy_key -p "$SSH_PORT" -o StrictHostKeyChecking=accept-new "${SSH_USER}@${SSH_HOST}" \
+            "php domains/invoice.crons.online/backend/bin/migrate.php"
+          rm -f /tmp/deploy_key
+
+  deploy-web:
+    name: 2. Deploy Web Portal (After Backend)
+    needs: [detect-changes-and-verify, deploy-backend]
+    if: always() && needs.detect-changes-and-verify.result == 'success' && (needs.deploy-backend.result == 'success' || needs.deploy-backend.result == 'skipped') && needs.detect-changes-and-verify.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24 & Build Web Bundle
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - run: |
+          (cd packages/shared && npm ci --ignore-scripts --no-fund)
+          (cd frontend && npm ci --no-fund && npm run build)
+          mkdir -p deploy_web
+          cp -a frontend/dist/. deploy_web/
+
+      - name: Sync Web Bundle & Security .htaccess via FTPS
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          SERVER="$(echo "$FTP_SERVER" | sed -E 's#^ftps?://##; s#^https?://##; s#/.*##; s#:[0-9]+$##')"
+          if [[ -z "$SERVER" || -z "$FTP_USERNAME" || -z "$FTP_PASSWORD" ]]; then
+            echo "ERROR: Missing FTP_SERVER, FTP_USERNAME, or FTP_PASSWORD secrets."
+            exit 1
+          fi
+          sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$SERVER" <<'EOF'
+          set cmd:fail-exit yes
+          set ftp:ssl-allow yes
+          set ftp:passive-mode yes
+          set net:timeout 30
+          mirror -R --parallel=5 --no-perms --exclude-glob "invoice_backend/**" ./deploy_web domains/invoice.crons.online/public_html
+          bye
+          EOF

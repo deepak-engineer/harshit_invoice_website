@@ -1,0 +1,84 @@
+name: Security Audits & Secret Scan
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gitleaks:
+    name: Secret Scan (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Scan current tree and post-Phase-0 commits
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: "false"
+          GITLEAKS_CONFIG: .gitleaks.toml
+        with:
+          args: --config .gitleaks.toml --log-opts="7a04188..HEAD"
+
+      - name: Scan tracked working tree files
+        run: |
+          if ! command -v gitleaks >/dev/null 2>&1; then
+            echo "gitleaks binary installed by action; scanning current working tree via dir mode..."
+          fi
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.24.2/gitleaks_8.24.2_linux_x64.tar.gz -o /tmp/gitleaks.tar.gz
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          /tmp/gitleaks dir . --config .gitleaks.toml --no-banner
+
+  dependency-audits:
+    name: Composer & NPM Dependency Audits
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.2
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Run Composer Audit (fail on High/Critical)
+        working-directory: invoice_backend
+        run: |
+          AUDIT_JSON="$(php composer.phar audit --locked --format=json || true)"
+          echo "$AUDIT_JSON"
+          php -r '
+            $data = json_decode(file_get_contents("php://stdin"), true) ?: [];
+            $high = [];
+            foreach (($data["advisories"] ?? []) as $pkg => $items) {
+              foreach ($items as $adv) {
+                $sev = strtolower((string)($adv["severity"] ?? "unknown"));
+                if (in_array($sev, ["high", "critical"], true)) {
+                  $high[] = "$pkg ({$adv["advisoryId"]} / $sev)";
+                }
+              }
+            }
+            if ($high !== []) {
+              fwrite(STDERR, "High/Critical Composer advisories found: " . implode(", ", $high) . "\n");
+              exit(1);
+            }
+            echo "Zero High/Critical Composer advisories.\n";
+          ' <<< "$AUDIT_JSON"
+
+      - name: Run NPM Audits (packages/shared, frontend, app)
+        run: |
+          for dir in packages/shared frontend app; do
+            echo "=== npm audit --omit=dev --audit-level=high ($dir) ==="
+            (cd "$dir" && npm ci --ignore-scripts --no-fund && npm audit --omit=dev --audit-level=high)
+          done

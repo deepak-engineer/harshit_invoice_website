@@ -1,0 +1,69 @@
+name: Backend CI (PHPUnit & MariaDB Migrations)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'invoice_backend/**'
+      - 'docs/openapi.yaml'
+      - '.github/workflows/backend-ci.yml'
+  pull_request:
+    paths:
+      - 'backend/**'
+      - 'invoice_backend/**'
+      - 'docs/openapi.yaml'
+      - '.github/workflows/backend-ci.yml'
+
+jobs:
+  backend-test:
+    name: PHP 8.2 Lint, PHPUnit & Migration Idempotency
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:10.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
+          MYSQL_DATABASE: crons_ci
+        ports:
+          - 3306:3306
+        options: --health-cmd="mysqladmin ping -h 127.0.0.1" --health-interval=5s --health-timeout=3s --health-retries=10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.2
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring, xml, ctype, iconv, intl, pdo_mysql, pdo_sqlite, dom, filter, gd, json, libxml, SimpleXML, xmlreader, xmlwriter, zip, zlib
+
+      - name: Validate composer dependencies
+        working-directory: invoice_backend
+        run: |
+          php composer.phar validate --strict
+          php composer.phar install --no-interaction --prefer-dist
+
+      - name: PHP Syntax Lint (backend & invoice_backend)
+        run: |
+          set -e
+          while IFS= read -r -d '' file; do
+            php -l "$file" >/dev/null
+          done < <(find backend invoice_backend -path '*/vendor/*' -prune -o -name '*.php' -print0)
+
+      - name: Run Full PHPUnit Suite (Contracts, Payroll, Geofence, IDOR Matrix)
+        run: php invoice_backend/vendor/bin/phpunit -c backend/phpunit.xml --testdox
+
+      - name: Verify MariaDB 10.4 Migrations Idempotency (Run Twice)
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_NAME: crons_ci
+          DB_USER: root
+          DB_PASS: ''
+        run: |
+          php backend/bin/migrate.php
+          SECOND_RUN="$(php backend/bin/migrate.php)"
+          echo "$SECOND_RUN"
+          echo "$SECOND_RUN" | grep -q "0 applied"
