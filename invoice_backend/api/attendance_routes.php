@@ -28,43 +28,19 @@ if ($route === 'admin/send-new-employee-otp' && $method === 'POST') {
         // user_id = 0 indicates a new employee verification
         $pdo->prepare("INSERT INTO email_verifications (user_id, email, otp_hash, expires_at) VALUES (0, ?, ?, ?)")->execute([$email, $otp_hash, $expires_at]);
         
-        $resend_key = getenv('RESEND_API_KEY') ?: base64_decode('cmVfZXpIYmI2c3pfNGp3TGE0dXU1QWFxVkwyQmlrR1BRaVR3');
-        $from_email = getenv('RESEND_FROM_EMAIL') ?: 'noreply@jtcglobalsales.in';
-        
-        $ch = curl_init('https://api.resend.com/emails');
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_POST, true);
-        curl_setopt($ch, CURLOPT_HTTPHEADER, [
-            'Authorization: Bearer ' . $resend_key,
-            'Content-Type: application/json'
+        $htmlContent = buildCronsOtpEmailHtml([
+            'otp' => $otp,
+            'recipient_name' => '',
+            'recipient_email' => $email,
+            'purpose' => 'verify_employee',
+            'support_email' => 'contact@crons.online',
         ]);
-        
-        $htmlContent = "
-        <div style='font-family: sans-serif; text-align: center; max-width: 500px; margin: 0 auto; padding: 20px;'>
-            <img src='https://invoice.crons.online/assets/crons-logo-darkcopy-CXYL26Eg.svg' alt='Crons Logo' style='height: 60px; margin-bottom: 20px;' />
-            <h2 style='color: #333;'>Verify New Employee Email</h2>
-            <p style='color: #666; font-size: 16px;'>Your Admin is adding you to the system. Your verification OTP code is:</p>
-            <div style='background-color: #f4f4f4; padding: 15px; font-size: 24px; font-weight: bold; letter-spacing: 4px; color: #4F46E5; border-radius: 8px; margin: 20px 0;'>
-                $otp
-            </div>
-            <p style='color: #999; font-size: 14px;'>This code expires in 10 minutes. Please provide this to your Admin.</p>
-        </div>";
+        $textContent = "Your Admin is adding you to Crons Invoice. Your verification OTP code is: {$otp}\n\nThis code expires in 10 minutes.\nSupport: contact@crons.online";
 
-        $email_data = [
-            "from" => "Crons Team <" . $from_email . ">",
-            "to" => [$email],
-            "subject" => "Crons Invoice - Employee Email Verification",
-            "html" => $htmlContent
-        ];
-        
-        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($email_data));
-        $result = curl_exec($ch);
-        $httpcode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-
-        if ($httpcode >= 400 || $result === false) {
+        $mailResult = sendResendEmail($email, 'Crons Invoice - Employee Email Verification', $htmlContent, $textContent);
+        if (!$mailResult['success']) {
             http_response_code(500);
-            echo json_encode(["error" => "Failed to send email. Resend API responded with: " . $result]);
+            echo json_encode(["error" => "Failed to send email. Resend API responded with: " . $mailResult['error']]);
             exit;
         }
 

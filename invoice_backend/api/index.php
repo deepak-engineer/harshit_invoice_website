@@ -21,6 +21,7 @@ header('Content-Type: application/json');
 require_once 'db.php';
 require_once 'auth.php';
 require_once 'attendance_helper.php';
+require_once 'mail_helper.php';
 
 // OTP/Email & Admin Schema Migrations
 try { $pdo->exec("ALTER TABLE admin_users ADD COLUMN plain_password VARCHAR(255) NULL"); } catch (Exception $e) {}
@@ -175,44 +176,19 @@ if ($route === 'send-login-otp' && $method === 'POST') {
         
         $pdo->prepare("INSERT INTO email_verifications (user_id, otp_hash, expires_at) VALUES (?, ?, ?)")->execute([$emp_id, $otp_hash, $expires_at]);
         
-        // Send email via Resend
-        $resend_key = getenv('RESEND_API_KEY') ?: base64_decode('cmVfZXpIYmI2c3pfNGp3TGE0dXU1QWFxVkwyQmlrR1BRaVR3');
-        $from_email = getenv('RESEND_FROM_EMAIL') ?: 'noreply@jtcglobalsales.in';
-        
-        $ch = curl_init('https://api.resend.com/emails');
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_POST, true);
-        curl_setopt($ch, CURLOPT_HTTPHEADER, [
-            'Authorization: Bearer ' . $resend_key,
-            'Content-Type: application/json'
+        $htmlContent = buildCronsOtpEmailHtml([
+            'otp' => $otp,
+            'recipient_name' => $user['name'] ?? '',
+            'recipient_email' => $email,
+            'purpose' => 'login',
+            'support_email' => 'contact@crons.online',
         ]);
-        
-        $htmlContent = "
-        <div style='font-family: sans-serif; text-align: center; max-width: 500px; margin: 0 auto; padding: 20px;'>
-            <img src='https://invoice.crons.online/assets/crons-logo-darkcopy-CXYL26Eg.svg' alt='Crons Logo' style='height: 60px; margin-bottom: 20px;' />
-            <h2 style='color: #333;'>Verify your email to Login</h2>
-            <p style='color: #666; font-size: 16px;'>Hello {$user['name']}, your OTP code is:</p>
-            <div style='background-color: #f4f4f4; padding: 15px; font-size: 24px; font-weight: bold; letter-spacing: 4px; color: #4F46E5; border-radius: 8px; margin: 20px 0;'>
-                $otp
-            </div>
-            <p style='color: #999; font-size: 14px;'>This code expires in 10 minutes. Do not share it with anyone.</p>
-        </div>";
+        $textContent = "Hello {$user['name']},\n\nYour Crons Invoice login OTP code is: {$otp}\n\nThis code expires in 10 minutes. Never share it with anyone.\nSupport: contact@crons.online";
 
-        $email_data = [
-            "from" => "Crons Team <" . $from_email . ">",
-            "to" => [$email],
-            "subject" => "Crons Invoice - Login OTP",
-            "html" => $htmlContent
-        ];
-        
-        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($email_data));
-        $result = curl_exec($ch);
-        $httpcode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-
-        if ($httpcode >= 400 || $result === false) {
+        $mailResult = sendResendEmail($email, 'Crons Invoice - Login OTP', $htmlContent, $textContent);
+        if (!$mailResult['success']) {
             http_response_code(500);
-            echo json_encode(["error" => "Failed to send email. Resend API responded with: " . $result]);
+            echo json_encode(["error" => "Failed to send email. Resend API responded with: " . $mailResult['error']]);
             exit;
         }
 
@@ -308,7 +284,7 @@ if ($route === 'resend-email-otp' && $method === 'POST') {
         exit;
     }
     
-    $stmt = $pdo->prepare("SELECT email FROM employees WHERE id = ?");
+    $stmt = $pdo->prepare("SELECT name, email FROM employees WHERE id = ?");
     $stmt->execute([$emp_id]);
     $emp = $stmt->fetch();
     if (!$emp) {
@@ -316,39 +292,26 @@ if ($route === 'resend-email-otp' && $method === 'POST') {
         echo json_encode(["error" => "User not found."]);
         exit;
     }
-    
+
     $otp = (string)random_int(100000, 999999);
     $otp_hash = password_hash($otp, PASSWORD_DEFAULT);
     $expires_at = date('Y-m-d H:i:s', strtotime('+10 minutes'));
-    
+
     $pdo->prepare("INSERT INTO email_verifications (user_id, otp_hash, expires_at) VALUES (?, ?, ?)")->execute([$emp_id, $otp_hash, $expires_at]);
-    
-    $resend_key = getenv('RESEND_API_KEY') ?: base64_decode('cmVfZXpIYmI2c3pfNGp3TGE0dXU1QWFxVkwyQmlrR1BRaVR3');
-    $from_email = getenv('RESEND_FROM_EMAIL') ?: 'noreply@jtcglobalsales.in';
-    
-    $ch = curl_init('https://api.resend.com/emails');
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_POST, true);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, [
-        'Authorization: Bearer ' . $resend_key,
-        'Content-Type: application/json'
+
+    $htmlContent = buildCronsOtpEmailHtml([
+        'otp' => $otp,
+        'recipient_name' => $emp['name'] ?? '',
+        'recipient_email' => $emp['email'] ?? '',
+        'purpose' => 'resend',
+        'support_email' => 'contact@crons.online',
     ]);
-    
-    $email_data = [
-        "from" => "Crons Team <" . $from_email . ">",
-        "to" => [$emp['email']],
-        "subject" => "Verify your email",
-        "text" => "Verify your email\n\nYour verification code is:\n\n" . $otp . "\n\nThis code expires in 10 minutes.\n\nIf you did not create this account, you can safely ignore this email."
-    ];
-    
-    curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($email_data));
-    $result = curl_exec($ch);
-    $httpcode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
-    
-    if ($httpcode >= 400 || $result === false) {
+    $textContent = "Hello " . ($emp['name'] ?? 'Team Member') . ",\n\nYour new Crons Invoice verification code is: {$otp}\n\nThis code expires in 10 minutes. Never share it with anyone.\nSupport: contact@crons.online";
+
+    $mailResult = sendResendEmail($emp['email'], 'Crons Invoice - New Login OTP', $htmlContent, $textContent);
+    if (!$mailResult['success']) {
         http_response_code(500);
-        echo json_encode(["error" => "Failed to send email. Resend API responded with: " . $result]);
+        echo json_encode(["error" => "Failed to send email. Resend API responded with: " . $mailResult['error']]);
         exit;
     }
 
