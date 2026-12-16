@@ -30,7 +30,13 @@ import { useAppTheme } from '../context/ThemeContext';
 import { useMyExpenses } from '../hooks/useEmployeeQueries';
 import { enqueueOutboxItem, listAllOutboxItems } from '../storage/database';
 
-const CATEGORIES = Object.values(ExpenseCategories) as ExpenseCategory[];
+const CATEGORIES: readonly ExpenseCategory[] = [
+  ExpenseCategories.TRAVEL,
+  ExpenseCategories.FOOD,
+  ExpenseCategories.MATERIAL,
+  ExpenseCategories.FUEL,
+  ExpenseCategories.OTHER,
+];
 
 export const ExpensesTab: React.FC = () => {
   const theme = useAppTheme();
@@ -48,21 +54,24 @@ export const ExpensesTab: React.FC = () => {
   const pendingExpenses = useMemo(() => {
     return listAllOutboxItems()
       .filter((item) => item.kind === 'EXPENSE_CREATE')
-      .map((item) => {
-        const parsed = JSON.parse(item.payload_json) as {
-          category: string;
-          amount_paise: number;
-          expense_date: string;
-          bill_number?: string | null;
-          description?: string;
-        };
-        return {
-          outboxId: item.id,
-          status: item.status === 'FAILED_PERMANENT' ? 'REJECTED' : 'PENDING',
-          label: item.status === 'FAILED_PERMANENT' ? 'Sync Error' : 'Queued Offline',
-          error: item.last_error,
-          ...parsed,
-        };
+      .flatMap((item) => {
+        try {
+          const parsed = CreateExpenseSchema.safeParse(JSON.parse(item.payload_json));
+          if (!parsed.success) {
+            return [];
+          }
+          return [
+            {
+              outboxId: item.id,
+              status: item.status === 'FAILED_PERMANENT' ? 'REJECTED' : 'PENDING',
+              label: item.status === 'FAILED_PERMANENT' ? 'Sync Error' : 'Queued Offline',
+              error: item.last_error,
+              ...parsed.data,
+            },
+          ];
+        } catch {
+          return [];
+        }
       });
   }, [expensesQ.dataUpdatedAt, submitting]);
 

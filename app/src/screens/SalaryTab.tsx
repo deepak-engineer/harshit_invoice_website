@@ -19,7 +19,9 @@ import { useAppTheme } from '../context/ThemeContext';
 import { useMySalary } from '../hooks/useEmployeeQueries';
 
 function shiftMonth(yearMonth: string, delta: number): string {
-  const [y, m] = yearMonth.split('-').map(Number);
+  const [rawY, rawM] = yearMonth.split('-').map(Number);
+  const y = rawY && !Number.isNaN(rawY) ? rawY : new Date().getUTCFullYear();
+  const m = rawM && !Number.isNaN(rawM) ? rawM : 1;
   const dt = new Date(Date.UTC(y, m - 1 + delta, 1));
   return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
 }

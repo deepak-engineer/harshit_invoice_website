@@ -137,16 +137,22 @@ export function pointToSegmentDistanceMeters(p: LatLng, a: LatLng, b: LatLng): n
  */
 export function distanceToPolylineMeters(current: LatLng, route: string | readonly LatLng[]): number {
   const pts = typeof route === 'string' ? decodePolyline(route) : route;
-  if (pts.length === 0) {
+  const firstPoint = pts[0];
+  if (!firstPoint) {
     return Number.POSITIVE_INFINITY;
   }
   if (pts.length === 1) {
-    return calculateHaversineMeters(current, pts[0]);
+    return calculateHaversineMeters(current, firstPoint);
   }
 
   let best = Number.POSITIVE_INFINITY;
   for (let i = 0; i < pts.length - 1; i++) {
-    const d = pointToSegmentDistanceMeters(current, pts[i], pts[i + 1]);
+    const start = pts[i];
+    const end = pts[i + 1];
+    if (!start || !end) {
+      continue;
+    }
+    const d = pointToSegmentDistanceMeters(current, start, end);
     if (d < best) {
       best = d;
     }

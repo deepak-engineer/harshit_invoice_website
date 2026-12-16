@@ -39,7 +39,7 @@ export function formatINR(paise: number | bigint, showPaise = true): string {
 export function paiseFromRupeesString(value: string): number {
   const trimmed = value.trim();
   const match = trimmed.match(/^(-)?(\d+)(?:\.(\d{1,2}))?$/);
-  if (!match) {
+  if (!match || match[2] === undefined) {
     throw new Error(`Invalid rupee amount format: "${value}"`);
   }
   const sign = match[1] ? -1 : 1;

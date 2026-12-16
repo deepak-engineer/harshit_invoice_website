@@ -36,11 +36,12 @@ export const StatusBadge: React.FC<{ status?: string | null; label?: string }> =
 }) => {
   const theme = useAppTheme();
   const key = String(status || 'PENDING').toUpperCase();
-  const meta = STATUS_MAP[key] ?? {
-    tone: 'neutral' as Tone,
+  const fallbackMeta: { tone: Tone; icon: typeof CheckCircle2; fallback: string } = {
+    tone: 'neutral',
     icon: Clock,
     fallback: key.replace(/_/g, ' '),
   };
+  const meta = STATUS_MAP[key] ?? fallbackMeta;
 
   let fg = theme.textSecondary;
   let bg = theme.surfaceSubtle;

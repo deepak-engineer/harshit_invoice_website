@@ -75,8 +75,9 @@ export const TodayTab: React.FC = () => {
   const salary = salaryQ.data?.payload ?? null;
 
   useEffect(() => {
-    if (!selectedSiteId && sites.length > 0) {
-      setSelectedSiteId(sites[0].id);
+    const firstSite = sites[0];
+    if (!selectedSiteId && firstSite) {
+      setSelectedSiteId(firstSite.id);
     }
   }, [sites, selectedSiteId]);
 

@@ -1,9 +1,10 @@
 import NetInfo from '@react-native-community/netinfo';
 import {
+  CheckInSchema,
+  CheckOutSchema,
+  CreateExpenseSchema,
   CronsApiError,
-  type CheckInPayload,
-  type CheckOutPayload,
-  type CreateExpensePayload,
+  LocationBatchSchema,
   type LocationBatchPayload,
 } from '@crons/shared';
 import * as Crypto from 'expo-crypto';
@@ -46,12 +47,13 @@ export function packageLocationBufferIntoOutbox(): number {
     const rows = db.getAllSync<LocationBufferRow>(
       `SELECT * FROM location_buffer ORDER BY id ASC LIMIT 50`
     );
-    if (rows.length === 0) {
+    const firstRow = rows[0];
+    if (!firstRow) {
       break;
     }
 
     const batchUuid = Crypto.randomUUID();
-    const firstCaptured = rows[0].captured_at;
+    const firstCaptured = firstRow.captured_at;
     const payload: LocationBatchPayload = {
       points: rows.map((r) => ({
         lat: r.lat,
@@ -81,21 +83,21 @@ export function packageLocationBufferIntoOutbox(): number {
 }
 
 async function dispatchOutboxItem(item: OutboxRecord): Promise<void> {
-  const payload = JSON.parse(item.payload_json) as unknown;
+  const raw: unknown = JSON.parse(item.payload_json);
   const opts = { idempotencyKey: item.client_uuid };
 
   switch (item.kind) {
     case 'CHECK_IN':
-      await apiClient.checkInAttendance(payload as CheckInPayload, opts);
+      await apiClient.checkInAttendance(CheckInSchema.parse(raw), opts);
       return;
     case 'CHECK_OUT':
-      await apiClient.checkOutAttendance(payload as CheckOutPayload, opts);
+      await apiClient.checkOutAttendance(CheckOutSchema.parse(raw), opts);
       return;
     case 'LOCATION_BATCH':
-      await apiClient.submitLocationBatch(payload as LocationBatchPayload, opts);
+      await apiClient.submitLocationBatch(LocationBatchSchema.parse(raw), opts);
       return;
     case 'EXPENSE_CREATE':
-      await apiClient.createMyExpense(payload as CreateExpensePayload, opts);
+      await apiClient.createMyExpense(CreateExpenseSchema.parse(raw), opts);
       return;
   }
 }

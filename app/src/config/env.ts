@@ -1,15 +1,18 @@
 import * as Application from 'expo-application';
 import Constants from 'expo-constants';
 
+const extraApiUrl = Constants.expoConfig?.extra?.apiBaseUrl;
+const extraAppEnv = Constants.expoConfig?.extra?.appEnv;
+
 export const APP_CONFIG = {
   apiBaseUrl: (
     process.env.EXPO_PUBLIC_API_URL ||
-    (Constants.expoConfig?.extra?.apiBaseUrl as string | undefined) ||
+    (typeof extraApiUrl === 'string' ? extraApiUrl : undefined) ||
     'https://invoice.crons.online/invoice_backend/api/v1'
   ).replace(/\/+$/, ''),
   appEnv:
     process.env.EXPO_PUBLIC_APP_ENV ||
-    (Constants.expoConfig?.extra?.appEnv as string | undefined) ||
+    (typeof extraAppEnv === 'string' ? extraAppEnv : undefined) ||
     'production',
   appVersion:
     Application.nativeApplicationVersion ||
