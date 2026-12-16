@@ -1,0 +1,17 @@
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # Deny HTTP access to backend domain internals, tests, composer artifacts, and workspace source/docs
+  RewriteRule ^backend/(src|migrations|bin|tests|vendor|composer\.(json|lock|phar)|\.env|phpunit\.xml|phpstan.*)$ - [F,L]
+  RewriteRule ^(web|app|packages|docs|scripts|\.github|\.agent|\.agents|\.gemini|\.gsd|adapters)(/|$) - [F,L]
+
+  # Canonical versioned API entrypoint (/api/v1/*)
+  RewriteRule ^api/v1(/.*)?$ backend/public/api/v1/index.php [QSA,L]
+
+  # Legacy compatibility alias for /invoice_backend/api/* and /invoice_backend/uploads/*
+  RewriteRule ^invoice_backend/api/v1(/.*)?$ backend/public/api/v1/index.php [QSA,L]
+  RewriteRule ^invoice_backend/api/(.*)$ backend/public/api/$1 [QSA,L]
+  RewriteRule ^invoice_backend/uploads/(.*)$ backend/public/uploads/$1 [QSA,L]
+</IfModule>

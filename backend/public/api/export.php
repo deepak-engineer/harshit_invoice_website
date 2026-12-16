@@ -1,5 +1,14 @@
 <?php
-require_once __DIR__ . '/../vendor/autoload.php';
+foreach ([
+    __DIR__ . '/../../vendor/autoload.php',
+    __DIR__ . '/../vendor/autoload.php',
+    __DIR__ . '/../../../backend/vendor/autoload.php',
+] as $autoloadFile) {
+    if (is_file($autoloadFile)) {
+        require_once $autoloadFile;
+        break;
+    }
+}
 
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;

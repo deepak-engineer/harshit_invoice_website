@@ -103,7 +103,7 @@ if ($route === 'admin/verify-new-employee-otp' && $method === 'POST') {
     exit;
 }
 
-// c:\xampp\htdocs\harshit_invoice_website\invoice_backend\api\attendance_routes.php
+// c:\xampp\htdocs\harshit_invoice_website\backend\public\api\attendance_routes.php
 
 require_once 'attendance_helper.php';
 

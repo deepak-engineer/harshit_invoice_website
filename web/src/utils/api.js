@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '/invoice_backend/api';
-const API_V1_BASE_URL = import.meta.env.VITE_API_V1_URL || `${API_BASE_URL}/v1`;
+const API_V1_BASE_URL = import.meta.env.VITE_API_V1_URL || '/api/v1';
 
 let cachedCsrfToken = '';
 let pendingCsrfRequest = null;

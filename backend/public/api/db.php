@@ -2,20 +2,24 @@
 
 declare(strict_types=1);
 
-// Register PSR-4 autoloader for App\* classes in backend/src
-spl_autoload_register(static function (string $class): void {
+// Resolve App\* domain root (repo: ../../src/, Hostinger: ../../../backend/src/)
+$cronsSrcRoot = is_dir(__DIR__ . '/../../src')
+    ? __DIR__ . '/../../src'
+    : __DIR__ . '/../../../backend/src';
+
+spl_autoload_register(static function (string $class) use ($cronsSrcRoot): void {
     $prefix = 'App\\';
     if (!str_starts_with($class, $prefix)) {
         return;
     }
     $relative = str_replace('\\', DIRECTORY_SEPARATOR, substr($class, strlen($prefix))) . '.php';
-    $candidate = __DIR__ . '/../../backend/src/' . $relative;
+    $candidate = $cronsSrcRoot . DIRECTORY_SEPARATOR . $relative;
     if (is_file($candidate)) {
         require_once $candidate;
     }
 });
 
-require_once __DIR__ . '/../../backend/src/Config/EnvLoader.php';
+require_once $cronsSrcRoot . '/Config/EnvLoader.php';
 
 use App\Config\EnvLoader;
 

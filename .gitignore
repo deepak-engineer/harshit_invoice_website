@@ -2,19 +2,25 @@
 .env.*
 !.env.example
 backend/.env
-invoice_backend/.env
-invoice_backend/api/.env
+backend/public/.env
+backend/public/api/.env
 **/.phpunit.result.cache
+.phpunit.cache/
 test_mail.php
 
-# PHP Composer vendor (reproduced deterministically from invoice_backend/composer.lock)
-invoice_backend/vendor/
+# PHP Composer vendor (reproduced deterministically from backend/composer.lock)
+backend/vendor/
 
-# Node & Frontend
+# Node workspaces, Web & packages
 node_modules/
+web/node_modules/
 packages/*/node_modules/
-frontend/dist/
-frontend/.vite/
+web/dist/
+web/.vite/
+web/.env
+web/.env.*
+!web/.env.example
+*.tsbuildinfo
 
 # Expo / Android App
 app/node_modules/

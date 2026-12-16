@@ -11,7 +11,15 @@ if (PHP_SAPI !== 'cli') {
     exit("403 Forbidden: CLI execution only.\n");
 }
 
-require_once __DIR__ . '/../../invoice_backend/vendor/autoload.php';
+foreach ([
+    __DIR__ . '/../vendor/autoload.php',
+    __DIR__ . '/../../public_html/invoice_backend/vendor/autoload.php',
+] as $autoloadFile) {
+    if (is_file($autoloadFile)) {
+        require_once $autoloadFile;
+        break;
+    }
+}
 
 spl_autoload_register(static function (string $class): void {
     if (!str_starts_with($class, 'App\\')) {

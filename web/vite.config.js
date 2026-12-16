@@ -16,6 +16,10 @@ export default defineConfig({
   },
   server: {
     proxy: {
+      '/api/v1': {
+        target: 'http://localhost/harshit_invoice_website',
+        changeOrigin: true,
+      },
       '/invoice_backend/api': {
         target: 'http://localhost/harshit_invoice_website',
         changeOrigin: true,

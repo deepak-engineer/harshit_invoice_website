@@ -30,13 +30,16 @@ final class EnvLoader
         // Priority 1: outside webroot / project root parent (Hostinger home / sibling config)
         $defaultCandidates[] = $aboveWebroot . DIRECTORY_SEPARATOR . 'crons_invoice.env';
         $defaultCandidates[] = $aboveWebroot . DIRECTORY_SEPARATOR . '.env';
+        $defaultCandidates[] = $repoRoot . DIRECTORY_SEPARATOR . 'crons_invoice.env';
+        $defaultCandidates[] = $repoRoot . DIRECTORY_SEPARATOR . '.env';
 
-        // Priority 2: backend/.env (deny-all protected outside frontend root)
+        // Priority 2: backend/.env (deny-all protected outside web public root)
         $defaultCandidates[] = $repoRoot . DIRECTORY_SEPARATOR . 'backend' . DIRECTORY_SEPARATOR . '.env';
 
-        // Priority 3: legacy invoice_backend/.env fallback (denied by invoice_backend/.htaccess)
-        $defaultCandidates[] = $repoRoot . DIRECTORY_SEPARATOR . 'invoice_backend' . DIRECTORY_SEPARATOR . '.env';
-        $defaultCandidates[] = $repoRoot . DIRECTORY_SEPARATOR . 'invoice_backend' . DIRECTORY_SEPARATOR . 'api' . DIRECTORY_SEPARATOR . '.env';
+        // Priority 3: webroot fallbacks (protected by public/.htaccess; only when outside-webroot is unavailable)
+        $defaultCandidates[] = $repoRoot . DIRECTORY_SEPARATOR . 'backend' . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . '.env';
+        $defaultCandidates[] = $repoRoot . DIRECTORY_SEPARATOR . 'backend' . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . 'api' . DIRECTORY_SEPARATOR . '.env';
+        $defaultCandidates[] = $repoRoot . DIRECTORY_SEPARATOR . 'public_html' . DIRECTORY_SEPARATOR . 'invoice_backend' . DIRECTORY_SEPARATOR . '.env';
 
         foreach ($candidates ?? $defaultCandidates as $path) {
             if (self::parseFile($path)) {

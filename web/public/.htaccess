@@ -13,7 +13,9 @@ DirectoryIndex index.html index.php
   RewriteEngine On
   RewriteBase /
   RewriteRule ^index\.html$ - [L]
+  RewriteRule ^api/v1(/.*)?$ /invoice_backend/api/v1/index.php [QSA,L]
   RewriteCond %{REQUEST_URI} !^/invoice_backend/
+  RewriteCond %{REQUEST_URI} !^/api/
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteCond %{REQUEST_FILENAME} !-d
   RewriteRule . /index.html [L]

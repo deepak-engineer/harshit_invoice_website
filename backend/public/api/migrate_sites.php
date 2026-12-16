@@ -9,4 +9,7 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 
-require_once __DIR__ . '/../../backend/bin/migrate.php';
+$migrateBin = is_file(__DIR__ . '/../../bin/migrate.php')
+    ? __DIR__ . '/../../bin/migrate.php'
+    : __DIR__ . '/../../../backend/bin/migrate.php';
+require_once $migrateBin;

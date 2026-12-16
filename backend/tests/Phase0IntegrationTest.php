@@ -10,7 +10,7 @@ final class Phase0IntegrationTest extends TestCase
 {
     public function testSetupAndMaintenanceScriptsReturnHttp403OverHttp(): void
     {
-        $docRoot = realpath(__DIR__ . '/../../invoice_backend');
+        $docRoot = realpath(__DIR__ . '/../public');
         $this->assertNotFalse($docRoot);
 
         // Pick an ephemeral free local port
@@ -95,28 +95,34 @@ final class Phase0IntegrationTest extends TestCase
         $this->assertNotFalse($backendHta);
         $this->assertStringContainsString('Require all denied', $backendHta);
 
-        $invHta = file_get_contents($root . '/invoice_backend/.htaccess');
+        $invHta = file_get_contents($root . '/backend/public/.htaccess');
         $this->assertNotFalse($invHta);
         $this->assertStringContainsString('setup|import_sites|run_update|update_.*|migrate_.*|dump_.*', $invHta);
         $this->assertStringContainsString('Require all denied', $invHta);
 
-        $apiHta = file_get_contents($root . '/invoice_backend/api/.htaccess');
+        $apiHta = file_get_contents($root . '/backend/public/api/.htaccess');
         $this->assertNotFalse($apiHta);
         $this->assertStringContainsString('setup|run_update|update_.*|migrate_.*|dump_.*', $apiHta);
         $this->assertStringContainsString('[F,L', $apiHta);
 
-        $webHta = file_get_contents($root . '/frontend/public/.htaccess');
+        $rootHta = file_get_contents($root . '/.htaccess');
+        $this->assertNotFalse($rootHta);
+        $this->assertStringContainsString('^api/v1(/.*)?$', $rootHta);
+        $this->assertStringContainsString('backend/public/api/v1/index.php', $rootHta);
+
+        $webHta = file_get_contents($root . '/web/public/.htaccess');
         $this->assertNotFalse($webHta);
         $this->assertStringContainsString('Content-Security-Policy', $webHta);
         $this->assertStringContainsString('Permissions-Policy "geolocation=(self)"', $webHta);
         $this->assertStringContainsString('Strict-Transport-Security', $webHta);
         $this->assertStringContainsString('X-Content-Type-Options "nosniff"', $webHta);
         $this->assertStringContainsString('Referrer-Policy "strict-origin-when-cross-origin"', $webHta);
+        $this->assertStringContainsString('/invoice_backend/api/v1/index.php', $webHta);
     }
 
     public function testApiSourceHasZeroPlaintextPasswordQueriesOrLegacyFallback(): void
     {
-        $root = realpath(__DIR__ . '/../../invoice_backend/api');
+        $root = realpath(__DIR__ . '/../public/api');
         $this->assertNotFalse($root);
 
         foreach (['index.php', 'auth.php', 'superadmin_routes.php', 'attendance_routes.php', 'mail_helper.php', 'db.php'] as $file) {

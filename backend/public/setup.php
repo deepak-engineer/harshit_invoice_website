@@ -9,13 +9,16 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 
+$srcDir = is_dir(__DIR__ . '/../src') ? __DIR__ . '/../src' : __DIR__ . '/../../backend/src';
+$migrationsDir = is_dir(__DIR__ . '/../migrations') ? __DIR__ . '/../migrations' : __DIR__ . '/../../backend/migrations';
+
 require_once __DIR__ . '/api/db.php';
-require_once __DIR__ . '/../backend/src/Migrations/MigrationRunner.php';
+require_once $srcDir . '/Migrations/MigrationRunner.php';
 
 use App\Migrations\MigrationRunner;
 
 $runner = new MigrationRunner($pdo);
-$result = $runner->migrateDirectory(__DIR__ . '/../backend/migrations');
+$result = $runner->migrateDirectory($migrationsDir);
 
 foreach ($result['applied'] as $version) {
     echo "[APPLIED] {$version}\n";

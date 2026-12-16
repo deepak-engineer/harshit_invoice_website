@@ -1,5 +1,5 @@
 <?php
-// c:\xampp\htdocs\harshit_invoice_website\invoice_backend\api\superadmin_routes.php
+// c:\xampp\htdocs\harshit_invoice_website\backend\public\api\superadmin_routes.php
 
 // Ensure this is only accessible by Super Admin
 if (preg_match('/^superadmin\/(.*)$/', $route, $sa_matches)) {
