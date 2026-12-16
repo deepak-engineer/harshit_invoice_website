@@ -1,89 +1,67 @@
 <?php
-// Function to load .env file
-function loadEnv($path) {
-    if (!file_exists($path) || !is_readable($path)) {
-        return false;
+
+declare(strict_types=1);
+
+// Register PSR-4 autoloader for App\* classes in backend/src
+spl_autoload_register(static function (string $class): void {
+    $prefix = 'App\\';
+    if (!str_starts_with($class, $prefix)) {
+        return;
     }
-
-    $lines = file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-    if (!is_array($lines)) {
-        return false;
+    $relative = str_replace('\\', DIRECTORY_SEPARATOR, substr($class, strlen($prefix))) . '.php';
+    $candidate = __DIR__ . '/../../backend/src/' . $relative;
+    if (is_file($candidate)) {
+        require_once $candidate;
     }
+});
 
-    foreach ($lines as $idx => $line) {
-        if ($idx === 0) {
-            $line = preg_replace('/^\xEF\xBB\xBF/', '', $line);
-        }
-        $trimmed = trim($line);
-        if ($trimmed === '' || strpos($trimmed, '#') === 0 || strpos($trimmed, '=') === false) {
-            continue;
-        }
+require_once __DIR__ . '/../../backend/src/Config/EnvLoader.php';
 
-        list($name, $value) = explode('=', $trimmed, 2);
-        $name = trim($name);
-        $value = trim($value);
-        if (strlen($value) >= 2 && (
-            ($value[0] === '"' && $value[strlen($value) - 1] === '"') ||
-            ($value[0] === "'" && $value[strlen($value) - 1] === "'")
-        )) {
-            $value = substr($value, 1, -1);
-        }
+use App\Config\EnvLoader;
 
-        if (function_exists('putenv')) {
-            @putenv(sprintf('%s=%s', $name, $value));
-        }
-        $_ENV[$name] = $value;
-        $_SERVER[$name] = $value;
-    }
-    return true;
-}
-
-function getEnvSetting($keys, $default = null) {
-    foreach ((array)$keys as $key) {
-        if (isset($_ENV[$key]) && $_ENV[$key] !== '') {
-            return $_ENV[$key];
-        }
-        if (isset($_SERVER[$key]) && $_SERVER[$key] !== '') {
-            return $_SERVER[$key];
-        }
-        $val = getenv($key);
-        if ($val !== false && $val !== '') {
-            return $val;
-        }
-    }
-    return $default;
-}
-
-// Load backend .env file (support invoice_backend/.env or invoice_backend/api/.env)
-$envCandidates = [__DIR__ . '/../.env', __DIR__ . '/.env'];
-$loadedEnvFile = false;
-foreach ($envCandidates as $candidatePath) {
-    if (loadEnv($candidatePath)) {
-        $loadedEnvFile = true;
-        break;
+if (!function_exists('loadEnv')) {
+    function loadEnv(string $path): bool
+    {
+        return EnvLoader::parseFile($path);
     }
 }
 
-$httpHost = $_SERVER['HTTP_HOST'] ?? '';
-$isLocalEnv = php_sapi_name() === 'cli' || strpos($httpHost, 'localhost') !== false || strpos($httpHost, '127.0.0.1') !== false;
-$configuredDbName = getEnvSetting(['DB_NAME', 'DATABASE_NAME', 'MYSQL_DATABASE']);
-if (!$isLocalEnv && $configuredDbName === null && !$loadedEnvFile) {
+if (!function_exists('getEnvSetting')) {
+    /**
+     * @param string|list<string> $keys
+     */
+    function getEnvSetting(string|array $keys, ?string $default = null): ?string
+    {
+        return EnvLoader::get($keys, $default);
+    }
+}
+
+$loadedEnvFile = EnvLoader::load();
+
+if (defined('CRONS_SKIP_DB_BOOTSTRAP') && CRONS_SKIP_DB_BOOTSTRAP === true) {
+    return;
+}
+
+$host = getEnvSetting(['DB_HOST', 'MYSQL_HOST'], '127.0.0.1');
+$port = getEnvSetting(['DB_PORT', 'MYSQL_PORT'], '3306');
+$db   = getEnvSetting(['DB_NAME', 'DATABASE_NAME', 'MYSQL_DATABASE']);
+$user = getEnvSetting(['DB_USER', 'DB_USERNAME', 'DATABASE_USER', 'MYSQL_USER']);
+$pass = getEnvSetting(['DB_PASS', 'DB_PASSWORD', 'DATABASE_PASSWORD', 'MYSQL_PASSWORD'], '');
+
+if ($db === null || $db === '' || $user === null || $user === '') {
+    error_log('Database configuration incomplete: DB_NAME and DB_USER must be set via outside-webroot .env or environment.');
+    if (PHP_SAPI === 'cli') {
+        fwrite(STDERR, "Database configuration missing. Set DB_NAME, DB_USER, and DB_PASS in your outside-webroot .env file.\n");
+        exit(1);
+    }
     header('Content-Type: application/json');
     http_response_code(500);
-    echo json_encode([
-        "error" => "Backend .env is missing on server. Add DB_NAME, DB_USER, DB_PASS in GitHub Actions Secrets (or create invoice_backend/.env on Hostinger) and re-run deploy."
-    ]);
+    echo json_encode(['error' => 'Service configuration error']);
     exit;
 }
 
-// c:\Users\Morningstar\Desktop\harshit_invoice_website\backend\api\db.php
-$host = getEnvSetting(['DB_HOST', 'MYSQL_HOST'], 'localhost');
-$db   = getEnvSetting(['DB_NAME', 'DATABASE_NAME', 'MYSQL_DATABASE'], 'harshit_invoice');
-$user = getEnvSetting(['DB_USER', 'DB_USERNAME', 'DATABASE_USER', 'MYSQL_USER'], 'root');
-$pass = getEnvSetting(['DB_PASS', 'DB_PASSWORD', 'DATABASE_PASSWORD', 'MYSQL_PASSWORD'], '');
 $charset = 'utf8mb4';
-
-$dsn = "mysql:host=$host;dbname=$db;charset=$charset";
+$dsn = "mysql:host={$host};port={$port};dbname={$db};charset={$charset}";
 $options = [
     PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
     PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
@@ -93,10 +71,13 @@ $options = [
 try {
     $pdo = new PDO($dsn, $user, $pass, $options);
 } catch (\PDOException $e) {
-    // For API responses, return JSON error
+    error_log('Database connection failed: ' . $e->getMessage());
+    if (PHP_SAPI === 'cli') {
+        fwrite(STDERR, "Database connection failed.\n");
+        exit(1);
+    }
     header('Content-Type: application/json');
     http_response_code(500);
-    echo json_encode(["error" => "Database connection failed: " . $e->getMessage()]);
+    echo json_encode(['error' => 'Database connection failed']);
     exit;
 }
-?>

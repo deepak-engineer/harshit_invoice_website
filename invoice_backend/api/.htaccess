@@ -1,7 +1,25 @@
+Options -Indexes
+
+<IfModule mod_authz_core.c>
+    <FilesMatch "(^\.|\.(sql|log|bak|env)$|^(setup|run_update|update_.*|migrate_.*|dump_.*|add_demo_sites|insert_dummy_sites)\.php$)">
+        Require all denied
+    </FilesMatch>
+</IfModule>
+<IfModule !mod_authz_core.c>
+    <FilesMatch "(^\.|\.(sql|log|bak|env)$|^(setup|run_update|update_.*|migrate_.*|dump_.*|add_demo_sites|insert_dummy_sites)\.php$)">
+        Order allow,deny
+        Deny from all
+    </FilesMatch>
+</IfModule>
+
 <IfModule mod_rewrite.c>
     RewriteEngine On
+    RewriteRule ^(setup|run_update|update_.*|migrate_.*|dump_.*|add_demo_sites|insert_dummy_sites)\.php$ - [F,L,NC]
+
+    # Route /api/v1 and /api/v1/* to the v1 front controller
+    RewriteRule ^v1(/.*)?$ v1/index.php [QSA,L]
+
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteRule ^(.*)$ index.php [QSA,L]
 </IfModule>
-

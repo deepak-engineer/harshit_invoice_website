@@ -1,42 +1,32 @@
 <?php
 // Shared Resend transactional email helper & branded Crons HTML OTP templates
 
-function getDefaultResendKey() {
-    return base64_decode('cmVfTG95emNnOFZfSDZTelNjQjdLTTk3VTdLZkdQS0R2TWpm');
-}
-
 /**
- * Resolve Resend API key, sender address, and reply-to address.
- * Note: The active Resend sending key is scoped to `contact.crons.online`,
- * while replies and support links route to `contact@crons.online`.
+ * Resolve Resend API key, sender address, and reply-to address from environment only.
  */
 function resolveMailConfig() {
-    $envKey = function_exists('getEnvSetting')
-        ? getEnvSetting(['RESEND_API_KEY'], '')
+    $apiKey = function_exists('getEnvSetting')
+        ? (string)getEnvSetting(['RESEND_API_KEY'], '')
         : (getenv('RESEND_API_KEY') ?: '');
 
-    // Ignore deprecated legacy jtcglobalsales key if left over in an old server .env
-    $legacyKey = base64_decode('cmVfZXpIYmI2c3pfNGp3TGE0dXU1QWFxVkwyQmlrR1BRaVR3');
-    $apiKey = ($envKey && $envKey !== $legacyKey) ? $envKey : getDefaultResendKey();
-
     $envFrom = function_exists('getEnvSetting')
-        ? getEnvSetting(['RESEND_FROM_EMAIL'], '')
+        ? (string)getEnvSetting(['RESEND_FROM_EMAIL'], '')
         : (getenv('RESEND_FROM_EMAIL') ?: '');
 
     $fallbackFrom = 'noreply@contact.crons.online';
-    $fromEmail = ($envFrom && strpos($envFrom, 'jtcglobalsales.in') === false)
+    $fromEmail = ($envFrom !== '' && strpos($envFrom, 'jtcglobalsales.in') === false)
         ? $envFrom
         : $fallbackFrom;
 
     $replyTo = function_exists('getEnvSetting')
-        ? getEnvSetting(['RESEND_REPLY_TO', 'SUPPORT_EMAIL'], 'contact@crons.online')
-        : 'contact@crons.online';
+        ? (string)getEnvSetting(['RESEND_REPLY_TO', 'SUPPORT_EMAIL'], 'contact@crons.online')
+        : (getenv('RESEND_REPLY_TO') ?: 'contact@crons.online');
 
     return [
-        'api_key' => $apiKey,
+        'api_key' => trim($apiKey),
         'from_email' => $fromEmail,
         'fallback_from' => $fallbackFrom,
-        'reply_to' => $replyTo ?: 'contact@crons.online',
+        'reply_to' => $replyTo !== '' ? $replyTo : 'contact@crons.online',
     ];
 }
 
@@ -193,6 +183,14 @@ HTML;
  */
 function sendResendEmail($toEmail, $subject, $htmlContent, $textContent = '') {
     $cfg = resolveMailConfig();
+    if ($cfg['api_key'] === '') {
+        error_log('sendResendEmail skipped: RESEND_API_KEY is not configured.');
+        return [
+            'success' => false,
+            'http_code' => 503,
+            'error' => 'Email service is not configured.',
+        ];
+    }
 
     $sendOnce = function ($fromAddress) use ($cfg, $toEmail, $subject, $htmlContent, $textContent) {
         $payload = [

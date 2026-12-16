@@ -1,15 +1,19 @@
 {
     "name": "harshit/invoice-backend",
     "description": "Backend for invoice management",
+    "license": "proprietary",
     "require": {
-        "php": ">=8.0",
-        "phpoffice/phpspreadsheet": "^1.29",
+        "php": ">=8.2",
+        "phpoffice/phpspreadsheet": "^5.10",
         "dompdf/dompdf": "^3.1",
-        "phpmailer/phpmailer": "^7.1"
+        "phpmailer/phpmailer": "^7.5"
     },
     "autoload": {
         "psr-4": {
             "App\\": "src/"
         }
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^11.0"
     }
 }

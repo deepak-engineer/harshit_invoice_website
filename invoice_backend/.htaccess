@@ -1,11 +1,21 @@
+# Deny direct HTTP access to environment files, composer artifacts, database schemas/dumps, logs, and CLI-only setup/migration scripts.
+Options -Indexes
+
 <IfModule mod_authz_core.c>
-    <FilesMatch "(^\.env|composer\.(json|lock|phar)|\.sql$|\.log$|\.zip$)">
+    <FilesMatch "(^\.|composer\.(json|lock|phar)|\.sql$|\.log$|\.zip$|\.md$|^(setup|import_sites|run_update|update_.*|migrate_.*|dump_.*|add_demo_sites|insert_dummy_sites|test_mail)\.php$)">
         Require all denied
     </FilesMatch>
 </IfModule>
 <IfModule !mod_authz_core.c>
-    <FilesMatch "(^\.env|composer\.(json|lock|phar)|\.sql$|\.log$|\.zip$)">
+    <FilesMatch "(^\.|composer\.(json|lock|phar)|\.sql$|\.log$|\.zip$|\.md$|^(setup|import_sites|run_update|update_.*|migrate_.*|dump_.*|add_demo_sites|insert_dummy_sites|test_mail)\.php$)">
         Order allow,deny
         Deny from all
     </FilesMatch>
+</IfModule>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^vendor(/|$) - [F,L]
+    RewriteRule ^uploads/.*\.(php|phtml|phar|sh|cgi)$ - [F,L,NC]
+    RewriteRule ^(setup|import_sites)\.php$ - [F,L,NC]
 </IfModule>

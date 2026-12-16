@@ -1,2 +1,36 @@
+.env
+.env.*
+!.env.example
+backend/.env
 invoice_backend/.env
+invoice_backend/api/.env
+**/.phpunit.result.cache
 test_mail.php
+
+# PHP Composer vendor (reproduced deterministically from invoice_backend/composer.lock)
+invoice_backend/vendor/
+
+# Node & Frontend
+node_modules/
+packages/*/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Expo / Android App
+app/node_modules/
+app/.expo/
+app/.claude/
+app/dist/
+app/android/
+app/ios/
+app/.env
+app/.env.*
+!app/.env.example
+*.jks
+*.keystore
+*.p8
+*.p12
+*.mobileprovision
+*.apk
+*.aab
+google-services.json

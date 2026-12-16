@@ -1,4 +1,10 @@
 <?php
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    header('Content-Type: application/json');
+    echo json_encode(['error' => 'Forbidden: site import is CLI-only']);
+    exit;
+}
 require_once 'api/db.php';
 
 $data = <<<EOT

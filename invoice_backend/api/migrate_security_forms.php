@@ -1,12 +1,12 @@
 <?php
-error_reporting(E_ALL);
-ini_set('display_errors', 1);
-require_once 'db.php';
-try {
-    $pdo->exec("ALTER TABLE `security_forms` ADD COLUMN IF NOT EXISTS `employee_id` INT DEFAULT NULL AFTER `id`");
-    // Optionally add foreign key
-    // $pdo->exec("ALTER TABLE `security_forms` ADD FOREIGN KEY (`employee_id`) REFERENCES `employees`(`id`) ON DELETE SET NULL");
-    echo "Migration done";
-} catch (Exception $e) {
-    echo "Error: " . $e->getMessage();
+
+declare(strict_types=1);
+
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    header('Content-Type: application/json');
+    echo json_encode(['error' => 'Forbidden: migrations are CLI-only. Use php backend/bin/migrate.php']);
+    exit;
 }
+
+require_once __DIR__ . '/../../backend/bin/migrate.php';
