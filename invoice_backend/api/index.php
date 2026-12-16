@@ -1,365 +1,267 @@
 <?php
-// c:\Users\Morningstar\Desktop\harshit_invoice_website\backend\api\index.php
 
-$origin = $_SERVER['HTTP_ORIGIN'] ?? '';
-if ($origin) {
-    header("Access-Control-Allow-Origin: $origin");
-} else {
-    header("Access-Control-Allow-Origin: *");
-}
-header("Access-Control-Allow-Credentials: true");
-header("Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS");
-header("Access-Control-Allow-Headers: Content-Type, Authorization");
-
-if ($_SERVER['REQUEST_METHOD'] == 'OPTIONS') {
-    http_response_code(200);
-    exit;
-}
-
-header('Content-Type: application/json');
+declare(strict_types=1);
 
 require_once 'db.php';
+
+use App\Auth\AuthService;
+use App\Http\ApiException;
+use App\Security\HttpSecurity;
+use App\Security\PasswordHasher;
+
+HttpSecurity::emitSecurityHeaders(true);
+HttpSecurity::enforceCors();
+
 require_once 'auth.php';
 require_once 'attendance_helper.php';
 require_once 'mail_helper.php';
 
-// OTP/Email & Admin Schema Migrations
-try { $pdo->exec("ALTER TABLE admin_users ADD COLUMN plain_password VARCHAR(255) NULL"); } catch (Exception $e) {}
-try { $pdo->exec("ALTER TABLE admin_users ADD COLUMN is_super_admin TINYINT(1) DEFAULT 0"); } catch (Exception $e) {}
-try { $pdo->exec("ALTER TABLE admin_users ADD COLUMN is_active BOOLEAN DEFAULT 1"); } catch (Exception $e) {}
-try { $pdo->exec("ALTER TABLE admin_users ADD COLUMN session_token VARCHAR(255) NULL"); } catch (Exception $e) {}
-try { $pdo->exec("ALTER TABLE employees ADD COLUMN is_active BOOLEAN DEFAULT 1"); } catch (Exception $e) {}
-try { $pdo->exec("ALTER TABLE employees ADD COLUMN email VARCHAR(255) NULL UNIQUE"); } catch (Exception $e) {}
-try { $pdo->exec("ALTER TABLE employees ADD COLUMN email_verified BOOLEAN DEFAULT 0"); } catch (Exception $e) {}
-try { $pdo->exec("ALTER TABLE employees ADD COLUMN state VARCHAR(100) DEFAULT NULL"); } catch (Exception $e) {}
-try { $pdo->exec("ALTER TABLE employees ADD COLUMN username VARCHAR(100) NULL UNIQUE"); } catch (Exception $e) {}
-try { $pdo->exec("ALTER TABLE employees ADD COLUMN password_hash VARCHAR(255) NULL"); } catch (Exception $e) {}
-try { $pdo->exec("ALTER TABLE employees ADD COLUMN plain_password VARCHAR(255) NULL"); } catch (Exception $e) {}
-try { $pdo->exec("ALTER TABLE employees MODIFY COLUMN username VARCHAR(100) NULL"); } catch (Exception $e) {}
-try { $pdo->exec("ALTER TABLE employees MODIFY COLUMN password_hash VARCHAR(255) NULL"); } catch (Exception $e) {}
-try {
-    $pdo->exec("CREATE TABLE IF NOT EXISTS email_verifications (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        user_id INT NOT NULL,
-        email VARCHAR(255) NULL,
-        otp_hash VARCHAR(255) NOT NULL,
-        expires_at DATETIME NOT NULL,
-        attempts INT DEFAULT 0,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        verified_at DATETIME NULL
-    )");
-} catch (Exception $e) {}
-try { $pdo->exec("ALTER TABLE email_verifications ADD COLUMN email VARCHAR(255) NULL"); } catch (Exception $e) {}
-try {
-    $pdo->exec("CREATE TABLE IF NOT EXISTS employee_sites (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        employee_id INT NOT NULL,
-        site_id INT NOT NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        UNIQUE KEY unique_emp_site (employee_id, site_id)
-    )");
-} catch (Exception $e) {}
+header('Content-Type: application/json');
 
-
-$requestUri = $_SERVER['REQUEST_URI'];
-$path = parse_url($requestUri, PHP_URL_PATH);
+$requestUri = $_SERVER['REQUEST_URI'] ?? '';
+$path = parse_url($requestUri, PHP_URL_PATH) ?: '';
 $route = '';
 if (preg_match('/\/api\/(.*)$/', $path, $matches)) {
     $route = $matches[1];
 }
 
-$method = $_SERVER['REQUEST_METHOD'];
+$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
-// Route handling
+// Enforce CSRF protection on all state-changing cookie-session requests
+HttpSecurity::enforceCsrfOnCookieSession();
+
+$clientIp = HttpSecurity::clientIp();
+$legacyMailer = static function (string $toEmail, string $name, string $otp): void {
+    $htmlContent = buildCronsOtpEmailHtml([
+        'otp' => $otp,
+        'recipient_name' => $name,
+        'recipient_email' => $toEmail,
+        'purpose' => 'login',
+        'support_email' => 'contact@crons.online',
+    ]);
+    $textContent = "Hello {$name},\n\nYour Crons Invoice login OTP code is: {$otp}\n\nThis code expires in 10 minutes. Never share it with anyone.\nSupport: contact@crons.online";
+
+    $mailResult = sendResendEmail($toEmail, 'Crons Invoice - Login OTP', $htmlContent, $textContent);
+    if (empty($mailResult['success'])) {
+        error_log('Legacy OTP email dispatch failed: HTTP ' . ($mailResult['http_code'] ?? 0));
+    }
+};
+$authService = new AuthService($pdo, null, $legacyMailer);
+
+if ($route === 'csrf-token' && $method === 'GET') {
+    echo json_encode(['csrf_token' => HttpSecurity::ensureCsrfToken()]);
+    exit;
+}
+
+// Legacy /login preserved via unified AuthService (uses per-platform admin_sessions)
 if ($route === 'login' && $method === 'POST') {
-    checkBruteForce();
-    $data = json_decode(file_get_contents('php://input'), true);
-    $username = $data['username'] ?? '';
-    $password = $data['password'] ?? '';
-    $role = $data['role'] ?? 'employee'; 
-    
-    // Employee now logs in exclusively via /send-login-otp and /verify-login-otp
+    $data = json_decode(file_get_contents('php://input'), true) ?: [];
+    $username = trim((string)($data['username'] ?? ''));
+    $password = (string)($data['password'] ?? '');
+    $role = (string)($data['role'] ?? 'employee');
+
     if ($role === 'employee') {
         http_response_code(400);
-        echo json_encode(["error" => "Employees must use passwordless OTP login."]);
+        echo json_encode(['error' => 'Employees must use passwordless OTP login.']);
         exit;
     }
 
-    $user = null;
-    if ($role === 'admin') {
-        $stmt = $pdo->prepare("SELECT id, password_hash, is_super_admin, is_active FROM admin_users WHERE username = ?");
-        $stmt->execute([$username]);
-        $user = $stmt->fetch();
-        
-        if ($user && isset($user['is_active']) && $user['is_active'] == 0) {
-            http_response_code(403);
-            echo json_encode(["error" => "Account is temporarily blocked."]);
-            exit;
+    try {
+        $result = $authService->loginAdmin($username, $password, 'web', null, null, $clientIp, true);
+        echo json_encode([
+            'success' => true,
+            'role' => 'admin',
+            'is_super_admin' => $result['is_super_admin'] ? 1 : 0,
+            'must_change_password' => (bool)$result['must_change_password'],
+            'csrf_token' => $result['csrf_token'] ?? '',
+        ]);
+    } catch (ApiException $e) {
+        foreach ($e->headers as $hName => $hVal) {
+            header("{$hName}: {$hVal}");
         }
-    }
-    
-    if ($user && (password_verify($password, $user['password_hash']) || $password === $user['password_hash'])) {
-        // Auto-upgrade plain text passwords if they were manually inserted
-        if ($password === $user['password_hash']) {
-            $newHash = password_hash($password, PASSWORD_DEFAULT);
-            try {
-                $pdo->prepare("UPDATE admin_users SET password_hash = ? WHERE id = ?")->execute([$newHash, $user['id']]);
-            } catch (Exception $e) {}
-        }
-
-        if ($role === 'admin') {
-            $session_token = bin2hex(random_bytes(32));
-            try { $pdo->exec("ALTER TABLE admin_users ADD COLUMN session_token VARCHAR(255) NULL"); } catch (Exception $e) {}
-            $pdo->prepare("UPDATE admin_users SET session_token = ? WHERE id = ?")->execute([$session_token, $user['id']]);
-            $_SESSION['session_token'] = $session_token;
-        }
-
-        $_SESSION['user_id'] = $user['id'];
-        $_SESSION['role'] = $role;
-        $_SESSION['is_super_admin'] = $user['is_super_admin'] ?? 0;
-        $_SESSION['login_attempts'] = 0;
-        $_SESSION['last_activity'] = time();
-        echo json_encode(["success" => true, "role" => $role, "is_super_admin" => $_SESSION['is_super_admin']]);
-    } else {
-        recordFailedLogin();
-        http_response_code(401);
-        echo json_encode(["error" => "Invalid credentials"]);
+        http_response_code($e->statusCode);
+        echo json_encode(['error' => $e->getMessage()]);
     }
     exit;
 }
 
 if ($route === 'logout' && $method === 'POST') {
-    session_unset();
-    session_destroy();
-    echo json_encode(["success" => true]);
+    $ctx = cronsLegacyAuthContext();
+    $authService->logout($ctx);
+    cronsDestroySession();
+    echo json_encode(['success' => true]);
     exit;
 }
 
 if ($route === 'send-login-otp' && $method === 'POST') {
-    $data = json_decode(file_get_contents('php://input'), true);
-    $email = trim($data['email'] ?? '');
-    
-    if (empty($email)) {
+    $data = json_decode(file_get_contents('php://input'), true) ?: [];
+    $email = strtolower(trim((string)($data['email'] ?? '')));
+
+    if ($email === '') {
         http_response_code(400);
-        echo json_encode(["error" => "Email is required"]);
+        echo json_encode(['error' => 'Email is required']);
         exit;
     }
-
     if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         http_response_code(400);
-        echo json_encode(["error" => "Invalid email format"]);
-        exit;
-    }
-    
-    $stmt = $pdo->prepare("SELECT id, name, status, is_active FROM employees WHERE email = ?");
-    $stmt->execute([$email]);
-    $user = $stmt->fetch();
-    
-    if (!$user) {
-        http_response_code(404);
-        echo json_encode(["error" => "Email not found. Admin needs to create your account first."]);
-        exit;
-    }
-
-    if ($user['status'] !== 'ACTIVE' || (isset($user['is_active']) && $user['is_active'] == 0)) {
-        http_response_code(403);
-        $msg = $user['status'] === 'PENDING' ? "Account is pending admin approval." : "Account is inactive or blocked.";
-        echo json_encode(["error" => $msg]);
+        echo json_encode(['error' => 'Invalid email format']);
         exit;
     }
 
     try {
-        $emp_id = $user['id'];
-        $otp = (string)random_int(100000, 999999);
-        $otp_hash = password_hash($otp, PASSWORD_DEFAULT);
-        $expires_at = date('Y-m-d H:i:s', strtotime('+10 minutes'));
-        
-        $pdo->prepare("INSERT INTO email_verifications (user_id, otp_hash, expires_at) VALUES (?, ?, ?)")->execute([$emp_id, $otp_hash, $expires_at]);
-        
-        $htmlContent = buildCronsOtpEmailHtml([
-            'otp' => $otp,
-            'recipient_name' => $user['name'] ?? '',
-            'recipient_email' => $email,
-            'purpose' => 'login',
-            'support_email' => 'contact@crons.online',
-        ]);
-        $textContent = "Hello {$user['name']},\n\nYour Crons Invoice login OTP code is: {$otp}\n\nThis code expires in 10 minutes. Never share it with anyone.\nSupport: contact@crons.online";
-
-        $mailResult = sendResendEmail($email, 'Crons Invoice - Login OTP', $htmlContent, $textContent);
-        if (!$mailResult['success']) {
-            http_response_code(500);
-            echo json_encode(["error" => "Failed to send email. Resend API responded with: " . $mailResult['error']]);
-            exit;
+        echo json_encode($authService->requestEmployeeOtp($email, $clientIp));
+    } catch (ApiException $e) {
+        foreach ($e->headers as $hName => $hVal) {
+            header("{$hName}: {$hVal}");
         }
-
-        echo json_encode([
-            "success" => true, 
-            "requires_otp" => true,
-            "emp_id" => $emp_id,
-            "email" => $email,
-            "message" => "OTP sent to your email."
-        ]);
-    } catch(PDOException $e) {
-        http_response_code(500);
-        echo json_encode(["error" => "Failed to send OTP. " . $e->getMessage()]);
+        http_response_code($e->statusCode);
+        echo json_encode(['error' => $e->getMessage()]);
     }
     exit;
 }
 
 if ($route === 'verify-login-otp' && $method === 'POST') {
-    $data = json_decode(file_get_contents('php://input'), true);
-    $emp_id = $data['emp_id'] ?? null;
-    $otp = $data['otp'] ?? '';
-    
-    if (!$emp_id || !$otp) {
+    $data = json_decode(file_get_contents('php://input'), true) ?: [];
+    $email = strtolower(trim((string)($data['email'] ?? '')));
+    $otp = trim((string)($data['otp'] ?? ''));
+
+    if ($email === '' || $otp === '') {
         http_response_code(400);
-        echo json_encode(["error" => "Missing data"]);
+        echo json_encode(['error' => 'Email and verification code are required.']);
         exit;
     }
 
-    $stmt = $pdo->prepare("SELECT * FROM email_verifications WHERE user_id = ? AND verified_at IS NULL ORDER BY created_at DESC LIMIT 1");
-    $stmt->execute([$emp_id]);
-    $verification = $stmt->fetch();
-    
-    if (!$verification) {
-        http_response_code(400);
-        echo json_encode(["error" => "No pending OTP found. Please request a new one."]);
-        exit;
+    try {
+        $result = $authService->verifyEmployeeOtp($email, $otp, 'web', null, null, $clientIp, true);
+        echo json_encode([
+            'success' => true,
+            'message' => 'Login successful!',
+            'role' => 'employee',
+            'csrf_token' => $result['csrf_token'] ?? '',
+        ]);
+    } catch (ApiException $e) {
+        foreach ($e->headers as $hName => $hVal) {
+            header("{$hName}: {$hVal}");
+        }
+        http_response_code($e->statusCode);
+        echo json_encode(['error' => $e->getMessage()]);
     }
-
-    if ($verification['attempts'] >= 5) {
-        http_response_code(400);
-        echo json_encode(["error" => "Too many attempts. Request a new OTP."]);
-        exit;
-    }
-
-    if (strtotime($verification['expires_at']) < time()) {
-        http_response_code(400);
-        echo json_encode(["error" => "OTP has expired. Request a new one."]);
-        exit;
-    }
-
-    if (!password_verify($otp, $verification['otp_hash'])) {
-        $pdo->prepare("UPDATE email_verifications SET attempts = attempts + 1 WHERE id = ?")->execute([$verification['id']]);
-        http_response_code(400);
-        echo json_encode(["error" => "Invalid OTP."]);
-        exit;
-    }
-
-    // Success! Verify and Login!
-    $pdo->prepare("UPDATE email_verifications SET verified_at = CURRENT_TIMESTAMP WHERE id = ?")->execute([$verification['id']]);
-    $pdo->prepare("UPDATE employees SET email_verified = 1 WHERE id = ?")->execute([$emp_id]);
-    
-    $_SESSION['user_id'] = $emp_id;
-    $_SESSION['role'] = 'employee';
-    $_SESSION['is_super_admin'] = 0;
-    $_SESSION['login_attempts'] = 0;
-    $_SESSION['last_activity'] = time();
-    
-    echo json_encode([
-        "success" => true, 
-        "message" => "Login successful!",
-        "role" => "employee"
-    ]);
     exit;
 }
 
 if ($route === 'resend-email-otp' && $method === 'POST') {
-    $data = json_decode(file_get_contents('php://input'), true);
-    $emp_id = $data['emp_id'] ?? null;
-    
-    if (!$emp_id) {
+    $data = json_decode(file_get_contents('php://input'), true) ?: [];
+    $email = strtolower(trim((string)($data['email'] ?? '')));
+
+    if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
         http_response_code(400);
-        echo json_encode(["error" => "Missing data"]);
-        exit;
-    }
-    
-    $stmt = $pdo->prepare("SELECT * FROM email_verifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 1");
-    $stmt->execute([$emp_id]);
-    $last_verification = $stmt->fetch();
-    
-    if ($last_verification && (time() - strtotime($last_verification['created_at']) < 60)) {
-        http_response_code(400);
-        echo json_encode(["error" => "Please wait 60 seconds before requesting a new OTP."]);
-        exit;
-    }
-    
-    $stmt = $pdo->prepare("SELECT name, email FROM employees WHERE id = ?");
-    $stmt->execute([$emp_id]);
-    $emp = $stmt->fetch();
-    if (!$emp) {
-        http_response_code(400);
-        echo json_encode(["error" => "User not found."]);
+        echo json_encode(['error' => 'Valid email is required']);
         exit;
     }
 
-    $otp = (string)random_int(100000, 999999);
-    $otp_hash = password_hash($otp, PASSWORD_DEFAULT);
-    $expires_at = date('Y-m-d H:i:s', strtotime('+10 minutes'));
-
-    $pdo->prepare("INSERT INTO email_verifications (user_id, otp_hash, expires_at) VALUES (?, ?, ?)")->execute([$emp_id, $otp_hash, $expires_at]);
-
-    $htmlContent = buildCronsOtpEmailHtml([
-        'otp' => $otp,
-        'recipient_name' => $emp['name'] ?? '',
-        'recipient_email' => $emp['email'] ?? '',
-        'purpose' => 'resend',
-        'support_email' => 'contact@crons.online',
-    ]);
-    $textContent = "Hello " . ($emp['name'] ?? 'Team Member') . ",\n\nYour new Crons Invoice verification code is: {$otp}\n\nThis code expires in 10 minutes. Never share it with anyone.\nSupport: contact@crons.online";
-
-    $mailResult = sendResendEmail($emp['email'], 'Crons Invoice - New Login OTP', $htmlContent, $textContent);
-    if (!$mailResult['success']) {
-        http_response_code(500);
-        echo json_encode(["error" => "Failed to send email. Resend API responded with: " . $mailResult['error']]);
-        exit;
+    try {
+        $res = $authService->requestEmployeeOtp($email, $clientIp);
+        echo json_encode(['success' => true, 'message' => $res['message']]);
+    } catch (ApiException $e) {
+        foreach ($e->headers as $hName => $hVal) {
+            header("{$hName}: {$hVal}");
+        }
+        http_response_code($e->statusCode);
+        echo json_encode(['error' => $e->getMessage()]);
     }
-
-    echo json_encode(["success" => true, "message" => "A new OTP has been sent."]);
     exit;
 }
 
+if ($route === 'check-auth' && $method === 'GET') {
+    checkAuth(true);
+    echo json_encode([
+        'authenticated' => true,
+        'role' => $_SESSION['role'] ?? 'employee',
+        'is_super_admin' => $_SESSION['is_super_admin'] ?? 0,
+        'must_change_password' => !empty($_SESSION['must_change_password']),
+        'csrf_token' => HttpSecurity::ensureCsrfToken(),
+    ]);
+    exit;
+}
+
+if ($route === 'admin/change-password' && $method === 'POST') {
+    checkAdminAuth(true);
+    $data = json_decode(file_get_contents('php://input'), true) ?: [];
+    $currentPassword = (string)($data['current_password'] ?? '');
+    $newPassword = (string)($data['new_password'] ?? '');
+
+    if ($currentPassword === '' || $newPassword === '') {
+        http_response_code(400);
+        echo json_encode(['error' => 'Current password and new password are required.']);
+        exit;
+    }
+    if (strlen($newPassword) < 10) {
+        http_response_code(400);
+        echo json_encode(['error' => 'New password must be at least 10 characters long.']);
+        exit;
+    }
+
+    try {
+        $res = $authService->changeAdminPassword(cronsLegacyAuthContext(), $currentPassword, $newPassword);
+        echo json_encode($res);
+    } catch (ApiException $e) {
+        http_response_code($e->statusCode);
+        echo json_encode(['error' => $e->getMessage()]);
+    }
+    exit;
+}
 
 checkAuth();
 
-if ($route === 'check-auth' && $method === 'GET') {
-    echo json_encode([
-        "authenticated" => true,
-        "role" => $_SESSION['role'] ?? 'employee',
-        "is_super_admin" => $_SESSION['is_super_admin'] ?? 0
-    ]);
-    exit;
-}
-
 if ($route === 'admin/update-credentials' && $method === 'POST') {
     checkAdminAuth();
-    $data = json_decode(file_get_contents('php://input'), true);
-    $new_username = trim($data['username'] ?? '');
-    $new_password = $data['password'] ?? '';
-    
-    if (empty($new_username) && empty($new_password)) {
+    $data = json_decode(file_get_contents('php://input'), true) ?: [];
+    $new_username = trim((string)($data['username'] ?? ''));
+    $new_password = (string)($data['password'] ?? '');
+    $current_password = (string)($data['current_password'] ?? '');
+
+    if ($new_username === '' && $new_password === '') {
         http_response_code(400);
-        echo json_encode(["error" => "Nothing to update"]);
+        echo json_encode(['error' => 'Nothing to update']);
         exit;
     }
-    
+
+    if ($new_password !== '' && strlen($new_password) < 10) {
+        http_response_code(400);
+        echo json_encode(['error' => 'New password must be at least 10 characters long.']);
+        exit;
+    }
+
     try {
-        if (!empty($new_username) && !empty($new_password)) {
-            $hash = password_hash($new_password, PASSWORD_DEFAULT);
-            $stmt = $pdo->prepare("UPDATE admin_users SET username = ?, password_hash = ?, plain_password = ? WHERE id = ?");
-            $stmt->execute([$new_username, $hash, $new_password, $_SESSION['user_id']]);
-        } elseif (!empty($new_username)) {
-            $stmt = $pdo->prepare("UPDATE admin_users SET username = ? WHERE id = ?");
+        if ($new_password !== '') {
+            if ($current_password !== '') {
+                $curStmt = $pdo->prepare('SELECT password_hash FROM admin_users WHERE id = ?');
+                $curStmt->execute([$_SESSION['user_id']]);
+                $stored = $curStmt->fetchColumn();
+                if (!$stored || !PasswordHasher::verify($current_password, (string)$stored)) {
+                    http_response_code(400);
+                    echo json_encode(['error' => 'Current password is incorrect.']);
+                    exit;
+                }
+            }
+            $hash = PasswordHasher::hash($new_password);
+            $nowUtc = gmdate('Y-m-d H:i:s');
+            if ($new_username !== '') {
+                $stmt = $pdo->prepare('UPDATE admin_users SET username = ?, password_hash = ?, must_change_password = 0, password_updated_at = ? WHERE id = ?');
+                $stmt->execute([$new_username, $hash, $nowUtc, $_SESSION['user_id']]);
+            } else {
+                $stmt = $pdo->prepare('UPDATE admin_users SET password_hash = ?, must_change_password = 0, password_updated_at = ? WHERE id = ?');
+                $stmt->execute([$hash, $nowUtc, $_SESSION['user_id']]);
+            }
+        } else {
+            $stmt = $pdo->prepare('UPDATE admin_users SET username = ? WHERE id = ?');
             $stmt->execute([$new_username, $_SESSION['user_id']]);
-        } elseif (!empty($new_password)) {
-            $hash = password_hash($new_password, PASSWORD_DEFAULT);
-            $stmt = $pdo->prepare("UPDATE admin_users SET password_hash = ?, plain_password = ? WHERE id = ?");
-            $stmt->execute([$hash, $new_password, $_SESSION['user_id']]);
         }
-        echo json_encode(["success" => true, "message" => "Credentials updated successfully. You will need to use these next time you login."]);
-    } catch(PDOException $e) {
+        echo json_encode(['success' => true, 'message' => 'Credentials updated successfully. You will need to use these next time you login.']);
+    } catch (PDOException $e) {
+        error_log('admin/update-credentials DB error: ' . $e->getMessage());
         http_response_code(500);
-        echo json_encode(["error" => "Failed to update credentials. " . $e->getMessage()]);
+        echo json_encode(['error' => 'Failed to update credentials.']);
     }
     exit;
 }

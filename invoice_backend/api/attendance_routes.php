@@ -22,11 +22,12 @@ if ($route === 'admin/send-new-employee-otp' && $method === 'POST') {
 
     try {
         $otp = (string)random_int(100000, 999999);
-        $otp_hash = password_hash($otp, PASSWORD_DEFAULT);
-        $expires_at = date('Y-m-d H:i:s', strtotime('+10 minutes'));
+        $otp_hash = \App\Security\PasswordHasher::hash($otp);
+        $expires_at = gmdate('Y-m-d H:i:s', time() + 600);
+        $created_at = gmdate('Y-m-d H:i:s');
         
         // user_id = 0 indicates a new employee verification
-        $pdo->prepare("INSERT INTO email_verifications (user_id, email, otp_hash, expires_at) VALUES (0, ?, ?, ?)")->execute([$email, $otp_hash, $expires_at]);
+        $pdo->prepare("INSERT INTO email_verifications (user_id, email, otp_hash, expires_at, created_at) VALUES (0, ?, ?, ?, ?)")->execute([$email, $otp_hash, $expires_at, $created_at]);
         
         $htmlContent = buildCronsOtpEmailHtml([
             'otp' => $otp,
@@ -39,15 +40,17 @@ if ($route === 'admin/send-new-employee-otp' && $method === 'POST') {
 
         $mailResult = sendResendEmail($email, 'Crons Invoice - Employee Email Verification', $htmlContent, $textContent);
         if (!$mailResult['success']) {
+            error_log('Employee verification email dispatch failed: HTTP ' . ($mailResult['http_code'] ?? 0));
             http_response_code(500);
-            echo json_encode(["error" => "Failed to send email. Resend API responded with: " . $mailResult['error']]);
+            echo json_encode(["error" => "Failed to send verification email."]);
             exit;
         }
 
         echo json_encode(["success" => true, "message" => "OTP sent to email."]);
     } catch(PDOException $e) {
+        error_log('send-new-employee-otp DB error: ' . $e->getMessage());
         http_response_code(500);
-        echo json_encode(["error" => "Failed to send OTP. " . $e->getMessage()]);
+        echo json_encode(["error" => "Failed to send OTP."]);
     }
     exit;
 }
@@ -80,13 +83,13 @@ if ($route === 'admin/verify-new-employee-otp' && $method === 'POST') {
         exit;
     }
 
-    if (strtotime($verification['expires_at']) < time()) {
+    if (strtotime($verification['expires_at'] . ' UTC') < time()) {
         http_response_code(400);
         echo json_encode(["error" => "OTP has expired. Request a new one."]);
         exit;
     }
 
-    if (!password_verify($otp, $verification['otp_hash'])) {
+    if (!\App\Security\PasswordHasher::verify($otp, $verification['otp_hash'])) {
         $pdo->prepare("UPDATE email_verifications SET attempts = attempts + 1 WHERE id = ?")->execute([$verification['id']]);
         http_response_code(400);
         echo json_encode(["error" => "Invalid OTP."]);
@@ -104,11 +107,50 @@ if ($route === 'admin/verify-new-employee-otp' && $method === 'POST') {
 
 require_once 'attendance_helper.php';
 
+function cronsAssertPeriodUnlocked(PDO $pdo, string $yearMonth): void {
+    if (preg_match('/^\d{4}-\d{2}$/', $yearMonth) !== 1) {
+        return;
+    }
+    try {
+        $chk = $pdo->prepare("SELECT status FROM payroll_periods WHERE `year_month` = ? LIMIT 1");
+        $chk->execute([$yearMonth]);
+        $status = $chk->fetchColumn();
+        if ($status !== false && strtoupper((string)$status) === 'LOCKED') {
+            http_response_code(409);
+            echo json_encode(["error" => "Payroll period {$yearMonth} is locked and cannot be modified."]);
+            exit;
+        }
+    } catch (Throwable $e) {
+        // Pre-migration fallback
+    }
+}
+
+function cronsSyncSalaryHistory(PDO $pdo, int $employeeId, float $dailySalaryRupees): void {
+    try {
+        $istToday = (new DateTimeImmutable('now', new DateTimeZone('Asia/Kolkata')))->format('Y-m-d');
+        cronsAssertPeriodUnlocked($pdo, substr($istToday, 0, 7));
+        $paise = (int)round($dailySalaryRupees * 100);
+        $adminId = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
+        $chk = $pdo->prepare("SELECT id FROM employee_salary_history WHERE employee_id = ? AND effective_from = ? LIMIT 1");
+        $chk->execute([$employeeId, $istToday]);
+        $existingId = $chk->fetchColumn();
+        if ($existingId !== false) {
+            $pdo->prepare("UPDATE employee_salary_history SET daily_paise = ?, created_by = ? WHERE id = ?")
+                ->execute([$paise, $adminId, (int)$existingId]);
+        } else {
+            $pdo->prepare("INSERT INTO employee_salary_history (employee_id, daily_paise, effective_from, created_by) VALUES (?, ?, ?, ?)")
+                ->execute([$employeeId, $paise, $istToday, $adminId]);
+        }
+    } catch (Throwable $e) {
+        // Pre-migration fallback
+    }
+}
+
 // Employee Management
 if (preg_match('/^admin\/employees$/', $route)) {
     checkAdminAuth();
     if ($method === 'GET') {
-        $cols = "id, emp_id, name, phone, daily_salary, site_id, team_id, status, photo, city as state, created_at";
+        $cols = "id, emp_id, name, phone, daily_salary, site_id, team_id, designation, COALESCE(can_self_pick_sites, 1) AS can_self_pick_sites, status, photo, city as state, created_at";
         if (isset($_SESSION['is_super_admin']) && $_SESSION['is_super_admin'] == 1) {
             $cols .= ", is_active";
         } else {
@@ -140,7 +182,9 @@ if (preg_match('/^admin\/employees$/', $route)) {
             
             $stmt = $pdo->prepare("INSERT INTO employees (emp_id, name, email, email_verified, daily_salary, site_id, team_id, photo, status, city) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?)");
             $stmt->execute([$data['emp_id'], $data['name'], $data['email'] ?? null, $daily_salary, $site_id, $team_id, $photo_filename, $data['status'] ?? 'ACTIVE', $data['state'] ?? null]);
-            echo json_encode(["success" => true, "id" => $pdo->lastInsertId()]);
+            $newEmpId = (int)$pdo->lastInsertId();
+            cronsSyncSalaryHistory($pdo, $newEmpId, $daily_salary);
+            echo json_encode(["success" => true, "id" => $newEmpId]);
         } catch(\Exception $e) {
             http_response_code(500);
             echo json_encode(["error" => $e->getMessage()]);
@@ -153,7 +197,7 @@ if (preg_match('/^admin\/employees\/(\d+)$/', $route, $matches)) {
     checkAdminAuth();
     $id = $matches[1];
     if ($method === 'GET') {
-        $cols = "id, emp_id, name, email, daily_salary, site_id, team_id, photo, status, city as state, created_at";
+        $cols = "id, emp_id, name, email, daily_salary, site_id, team_id, designation, COALESCE(can_self_pick_sites, 1) AS can_self_pick_sites, photo, status, city as state, created_at";
         if (isset($_SESSION['is_super_admin']) && $_SESSION['is_super_admin'] == 1) {
             $cols .= ", is_active";
         } else {
@@ -178,6 +222,8 @@ if (preg_match('/^admin\/employees\/(\d+)$/', $route, $matches)) {
                 echo json_encode(["error" => "Employee ID already exists. Please use a unique ID."]);
                 exit;
             }
+
+            cronsSyncSalaryHistory($pdo, (int)$id, $daily_salary);
 
             $photo_filename = null;
             if (!empty($data['photo']) && strpos($data['photo'], 'data:image') === 0) {
@@ -267,7 +313,7 @@ if (preg_match('/^admin\/employees\/(\d+)\/salary-report$/', $route, $matches)) 
             $summary['name'] = $row['name'];
             $summary['state'] = $row['site_state'];
             $summary['daily_salary'] = (float)$row['daily_salary'];
-            if ($row['status'] === 'PRESENT' || $row['status'] === 'WORKING') {
+            if ($row['status'] === 'PRESENT') {
                 $summary['present_days'] += 1;
                 $summary['total_salary'] += (float)$row['daily_salary'];
             } elseif ($row['status'] === 'HALF_DAY') {
@@ -283,23 +329,7 @@ if (preg_match('/^admin\/employees\/(\d+)\/salary-report$/', $route, $matches)) 
     }
 }
 
-if (preg_match('/^admin\/employees\/(\d+)\/reset-password$/', $route, $matches)) {
-    checkAdminAuth();
-    $id = $matches[1];
-    if ($method === 'POST') {
-        $data = json_decode(file_get_contents('php://input'), true);
-        $password = $data['password'];
-        $hash = password_hash($password, PASSWORD_DEFAULT);
-        $stmt = $pdo->prepare("UPDATE employees SET password_hash=?, plain_password=? WHERE id=?");
-        $stmt->execute([$hash, $password, $id]);
-        
-        $log = $pdo->prepare("INSERT INTO audit_logs (admin_id, action, target_type, target_id) VALUES (?, ?, ?, ?)");
-        $log->execute([$_SESSION['user_id'], 'PASSWORD_RESET', 'EMPLOYEE', $id]);
-        
-        echo json_encode(["success" => true]);
-        exit;
-    }
-}
+// Employees authenticate via passwordless email OTP only; password-reset endpoints removed in Phase 0.
 
 // Team Management
 if (preg_match('/^admin\/teams$/', $route)) {
@@ -545,7 +575,7 @@ if (preg_match('/^admin\/attendance-report$/', $route)) {
                 ];
             }
             
-            if ($row['status'] === 'PRESENT' || $row['status'] === 'WORKING') {
+            if ($row['status'] === 'PRESENT') {
                 $summary[$empId]['present_days'] += 1;
                 $summary[$empId]['total_salary'] += (float)$row['daily_salary'];
             } elseif ($row['status'] === 'HALF_DAY') {
@@ -595,6 +625,7 @@ if (preg_match('/^admin\/attendance\/update-status$/', $route)) {
             echo json_encode(["error" => "Missing required fields"]);
             exit;
         }
+        cronsAssertPeriodUnlocked($pdo, substr((string)$data['attendance_date'], 0, 7));
 
         $stmt = $pdo->prepare("SELECT id FROM attendance WHERE employee_id = ? AND attendance_date = ?");
         $stmt->execute([$data['emp_id'], $data['attendance_date']]);
@@ -617,9 +648,16 @@ if (preg_match('/^admin\/attendance\/delete$/', $route)) {
         $data = json_decode(file_get_contents('php://input'), true);
         
         if (isset($data['id'])) {
+            $dStmt = $pdo->prepare("SELECT attendance_date FROM attendance WHERE id = ?");
+            $dStmt->execute([$data['id']]);
+            $attDate = $dStmt->fetchColumn();
+            if ($attDate !== false) {
+                cronsAssertPeriodUnlocked($pdo, substr((string)$attDate, 0, 7));
+            }
             $stmt = $pdo->prepare("DELETE FROM attendance WHERE id = ?");
             $stmt->execute([$data['id']]);
         } else if (isset($data['emp_id']) && isset($data['attendance_date'])) {
+            cronsAssertPeriodUnlocked($pdo, substr((string)$data['attendance_date'], 0, 7));
             $stmt = $pdo->prepare("DELETE FROM attendance WHERE employee_id = ? AND attendance_date = ?");
             $stmt->execute([$data['emp_id'], $data['attendance_date']]);
         } else {
@@ -653,7 +691,7 @@ if (preg_match('/^me$/', $route)) {
             $sites_stmt = $pdo->prepare("
                 SELECT s.* FROM sites s
                 JOIN employee_sites es ON s.id = es.site_id
-                WHERE es.employee_id = ?
+                WHERE es.employee_id = ? AND es.released_at IS NULL
             ");
             $sites_stmt->execute([$emp['id']]);
             $emp['sites'] = $sites_stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -715,7 +753,7 @@ if (preg_match('/^me\/salary-report$/', $route)) {
             $summary['name'] = $row['name'];
             $summary['state'] = $row['site_state'];
             $summary['daily_salary'] = (float)$row['daily_salary'];
-            if ($row['status'] === 'PRESENT' || $row['status'] === 'WORKING') {
+            if ($row['status'] === 'PRESENT') {
                 $summary['present_days'] += 1;
                 $summary['total_salary'] += (float)$row['daily_salary'];
             } elseif ($row['status'] === 'HALF_DAY') {
@@ -751,7 +789,7 @@ if (preg_match('/^me\/site-status$/', $route)) {
         
         // If status is N/A or Panel Fault, unassign the site from the employee automatically
         if ($data['status'] === 'N/A' || $data['status'] === 'Panel Fault') {
-            $unassign = $pdo->prepare("DELETE FROM employee_sites WHERE employee_id = ? AND site_id = ?");
+            $unassign = $pdo->prepare("UPDATE employee_sites SET released_at = NOW() WHERE employee_id = ? AND site_id = ? AND released_at IS NULL");
             $unassign->execute([$_SESSION['user_id'], $data['site_id']]);
         }
         
@@ -766,8 +804,8 @@ if (preg_match('/^me\/sites$/', $route)) {
         $search = $_GET['search'] ?? '';
         $state = $_GET['state'] ?? '';
         $query = "SELECT s.id, s.name, s.code, s.city, s.address, s.state, s.operational_status,
-                  (SELECT e.name FROM employee_sites es JOIN employees e ON es.employee_id = e.id WHERE es.site_id = s.id LIMIT 1) as picked_by_name,
-                  (SELECT es.employee_id FROM employee_sites es WHERE es.site_id = s.id LIMIT 1) as picked_by_id
+                  (SELECT e.name FROM employee_sites es JOIN employees e ON es.employee_id = e.id WHERE es.site_id = s.id AND es.released_at IS NULL LIMIT 1) as picked_by_name,
+                  (SELECT es.employee_id FROM employee_sites es WHERE es.site_id = s.id AND es.released_at IS NULL LIMIT 1) as picked_by_id
                   FROM sites s WHERE s.status = 'ACTIVE'";
         $params = [];
         if (!empty($search)) {
@@ -816,17 +854,26 @@ if (preg_match('/^me\/assign-site$/', $route)) {
         $user_id = $_SESSION['user_id'];
         
         // Check if already assigned
-        $check = $pdo->prepare("SELECT e.name FROM employee_sites es JOIN employees e ON es.employee_id = e.id WHERE es.site_id = ? AND es.employee_id != ?");
+        $check = $pdo->prepare("SELECT e.name FROM employee_sites es JOIN employees e ON es.employee_id = e.id WHERE es.site_id = ? AND es.employee_id != ? AND es.released_at IS NULL");
         $check->execute([$site_id, $user_id]);
         $existing = $check->fetchColumn();
         if ($existing) {
-            http_response_code(400);
+            http_response_code(409);
             echo json_encode(["error" => "This site is already picked by $existing"]);
             exit;
         }
         
-        $stmt = $pdo->prepare("INSERT IGNORE INTO employee_sites (employee_id, site_id) VALUES (?, ?)");
-        $stmt->execute([$user_id, $site_id]);
+        try {
+            $stmt = $pdo->prepare("INSERT INTO employee_sites (employee_id, site_id, released_at) VALUES (?, ?, NULL)");
+            $stmt->execute([$user_id, $site_id]);
+        } catch (PDOException $ex) {
+            $winner = $pdo->prepare("SELECT e.name FROM employee_sites es JOIN employees e ON es.employee_id = e.id WHERE es.site_id = ? AND es.released_at IS NULL LIMIT 1");
+            $winner->execute([$site_id]);
+            $name = $winner->fetchColumn() ?: 'another engineer';
+            http_response_code(409);
+            echo json_encode(["error" => "This site is already picked by $name"]);
+            exit;
+        }
         
         // Dynamically geocode if site is missing coordinates
         $site_stmt = $pdo->prepare("SELECT address, latitude, longitude FROM sites WHERE id = ?");
@@ -864,7 +911,7 @@ if (preg_match('/^me\/unassign-site$/', $route)) {
     if ($method === 'POST') {
         $data = json_decode(file_get_contents('php://input'), true);
         if (!empty($data['site_id'])) {
-            $stmt = $pdo->prepare("DELETE FROM employee_sites WHERE employee_id = ? AND site_id = ?");
+            $stmt = $pdo->prepare("UPDATE employee_sites SET released_at = NOW() WHERE employee_id = ? AND site_id = ? AND released_at IS NULL");
             $stmt->execute([$_SESSION['user_id'], $data['site_id']]);
         }
         
@@ -880,6 +927,7 @@ if (preg_match('/^attendance\/check-in$/', $route)) {
         $data = json_decode(file_get_contents('php://input'), true);
         $emp_id = $_SESSION['user_id'];
         $today = date('Y-m-d');
+        cronsAssertPeriodUnlocked($pdo, substr($today, 0, 7));
         $time = date('Y-m-d H:i:s');
         
         // Ensure no duplicate
@@ -920,6 +968,7 @@ if (preg_match('/^attendance\/check-out$/', $route)) {
         $data = json_decode(file_get_contents('php://input'), true);
         $emp_id = $_SESSION['user_id'];
         $today = date('Y-m-d');
+        cronsAssertPeriodUnlocked($pdo, substr($today, 0, 7));
         $time = date('Y-m-d H:i:s');
         
         $chk = $pdo->prepare("SELECT id, check_in_time, daily_salary_snapshot FROM attendance WHERE employee_id=? AND attendance_date=?");

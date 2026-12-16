@@ -1,0 +1,4342 @@
+openapi: 3.0.3
+info:
+  title: Crons Invoice & Workforce API
+  version: 1.0.0
+  description: >
+    Versioned /api/v1 contract for Crons web & Android clients.
+    Money values are represented in integer paise (BIGINT). Timestamps are UTC ISO-8601 instants; business dates use Asia/Kolkata.
+servers:
+  - url: /invoice_backend/api/v1
+    description: Hostinger / XAMPP Apache mount
+  - url: /api/v1
+    description: Standalone v1 front-controller mount
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: PHPSESSID
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: HMAC-SHA256
+
+  parameters:
+    PageParam:
+      name: page
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PerPageParam:
+      name: per_page
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Optional client-supplied idempotency key (max 128 chars) for safe retries on POST creation endpoints.
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+
+  schemas:
+    ErrorDetail:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        fields:
+          type: object
+          additionalProperties:
+            type: string
+
+    ErrorEnvelope:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorDetail'
+
+    PaginationMeta:
+      type: object
+      additionalProperties: false
+      required: [page, per_page, total, total_pages]
+      properties:
+        page:
+          type: integer
+        per_page:
+          type: integer
+        total:
+          type: integer
+        total_pages:
+          type: integer
+
+    Role:
+      type: string
+      enum: [admin, employee]
+
+    Platform:
+      type: string
+      enum: [web, mobile]
+
+    AttendanceStatus:
+      type: string
+      enum: [PRESENT, HALF_DAY, ABSENT, WORKING, REJECTED, OPEN, PENDING_REVIEW]
+
+    ExpenseCategory:
+      type: string
+      enum: [Travel, Food & Meals, Material, Fuel, Other]
+
+    ExpenseStatus:
+      type: string
+      enum: [PENDING, APPROVED, REJECTED]
+
+    SiteLocationStatus:
+      type: string
+      enum: [UNVERIFIED, VERIFIED]
+
+    HalfDayRule:
+      type: string
+      enum: [FLAT_PAISE, FACTOR_BP]
+
+    PeriodStatus:
+      type: string
+      enum: [OPEN, LOCKED]
+
+    AttendanceSource:
+      type: string
+      enum: [web, android]
+
+    PayrollDayReasonCode:
+      type: string
+      enum:
+        - PRESENT
+        - HALF_DAY
+        - ABSENT
+        - HOLIDAY
+        - WEEKLY_OFF
+        - OPEN
+        - PENDING_REVIEW
+        - REJECTED
+        - WORKING_UNPAID
+
+    InvoiceStatus:
+      type: string
+      enum: [PENDING, ONGOING, COMPLETED]
+
+    AppConfigResponse:
+      type: object
+      additionalProperties: false
+      required: [min_app_version, maintenance, maintenance_message, server_time]
+      properties:
+        min_app_version:
+          type: string
+        maintenance:
+          type: boolean
+        maintenance_message:
+          type: string
+        server_time:
+          type: string
+          format: date-time
+        map_tile_url:
+          type: string
+          nullable: true
+        map_attribution:
+          type: string
+          nullable: true
+        location_retention_days:
+          type: integer
+
+    CsrfTokenResponse:
+      type: object
+      additionalProperties: false
+      required: [csrf_token]
+      properties:
+        csrf_token:
+          type: string
+
+    AdminLoginRequest:
+      type: object
+      additionalProperties: false
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 1
+          maxLength: 64
+        password:
+          type: string
+          minLength: 1
+          maxLength: 256
+        platform:
+          $ref: '#/components/schemas/Platform'
+        device_id:
+          type: string
+          minLength: 3
+          maxLength: 191
+        app_version:
+          type: string
+          minLength: 1
+          maxLength: 32
+
+    TokenPair:
+      type: object
+      additionalProperties: false
+      required: [access_token, refresh_token, token_type, expires_in, refresh_expires_in]
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        token_type:
+          type: string
+          enum: [Bearer]
+        expires_in:
+          type: integer
+        refresh_expires_in:
+          type: integer
+
+    AuthSessionResponse:
+      type: object
+      additionalProperties: false
+      required: [authenticated, role, user_id, is_super_admin, must_change_password, platform]
+      properties:
+        authenticated:
+          type: boolean
+        role:
+          $ref: '#/components/schemas/Role'
+        user_id:
+          type: integer
+        is_super_admin:
+          type: boolean
+        must_change_password:
+          type: boolean
+        platform:
+          $ref: '#/components/schemas/Platform'
+        csrf_token:
+          type: string
+        tokens:
+          $ref: '#/components/schemas/TokenPair'
+
+    OtpRequestPayload:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+
+    OtpRequestResponse:
+      type: object
+      additionalProperties: false
+      required: [success, requires_otp, message]
+      properties:
+        success:
+          type: boolean
+        requires_otp:
+          type: boolean
+        message:
+          type: string
+
+    OtpVerifyPayload:
+      type: object
+      additionalProperties: false
+      required: [email, otp]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+        otp:
+          type: string
+          minLength: 6
+          maxLength: 6
+        platform:
+          $ref: '#/components/schemas/Platform'
+        device_id:
+          type: string
+          minLength: 3
+          maxLength: 191
+        app_version:
+          type: string
+          minLength: 1
+          maxLength: 32
+
+    RefreshTokenPayload:
+      type: object
+      additionalProperties: false
+      required: [refresh_token]
+      properties:
+        refresh_token:
+          type: string
+          minLength: 16
+          maxLength: 256
+        device_id:
+          type: string
+          minLength: 3
+          maxLength: 191
+        app_version:
+          type: string
+          minLength: 1
+          maxLength: 32
+
+    ChangePasswordPayload:
+      type: object
+      additionalProperties: false
+      required: [current_password, new_password]
+      properties:
+        current_password:
+          type: string
+          minLength: 1
+          maxLength: 256
+        new_password:
+          type: string
+          minLength: 10
+          maxLength: 256
+
+    GenericSuccessResponse:
+      type: object
+      additionalProperties: false
+      required: [success]
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        csrf_token:
+          type: string
+
+    SiteSummary:
+      type: object
+      additionalProperties: false
+      required: [id, name, code, operational_status, status]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        code:
+          type: string
+        address:
+          type: string
+          nullable: true
+        state:
+          type: string
+          nullable: true
+        city:
+          type: string
+          nullable: true
+        operational_status:
+          type: string
+        status:
+          type: string
+        latitude:
+          type: number
+          nullable: true
+        longitude:
+          type: number
+          nullable: true
+        geofence_radius:
+          type: integer
+          nullable: true
+        location_status:
+          $ref: '#/components/schemas/SiteLocationStatus'
+          nullable: true
+        geocode_confidence:
+          type: number
+          nullable: true
+        geocode_status:
+          $ref: '#/components/schemas/GeocodeStatus'
+          nullable: true
+        geocoded_at:
+          type: string
+          nullable: true
+        team_id:
+          type: integer
+          nullable: true
+        team_name:
+          type: string
+          nullable: true
+        claimed_by_id:
+          type: integer
+          nullable: true
+        claimed_by_name:
+          type: string
+          nullable: true
+        claimed_at:
+          type: string
+          nullable: true
+        is_claimed_by_me:
+          type: boolean
+        is_locked_for_me:
+          type: boolean
+        lock_reason:
+          type: string
+          nullable: true
+
+    EmployeeProfile:
+      type: object
+      additionalProperties: false
+      required: [id, emp_id, name, daily_salary_paise, status, is_active]
+      properties:
+        id:
+          type: integer
+        emp_id:
+          type: string
+        name:
+          type: string
+        email:
+          type: string
+          nullable: true
+        phone:
+          type: string
+          nullable: true
+        state:
+          type: string
+          nullable: true
+        city:
+          type: string
+          nullable: true
+        role:
+          type: string
+        designation:
+          type: string
+          nullable: true
+        can_self_pick_sites:
+          type: boolean
+        max_active_sites:
+          type: integer
+        daily_salary_paise:
+          type: integer
+        status:
+          type: string
+        is_active:
+          type: boolean
+        joined_on:
+          type: string
+          format: date
+          nullable: true
+        exited_on:
+          type: string
+          format: date
+          nullable: true
+        holiday_state_code:
+          type: string
+          nullable: true
+        bound_device_id:
+          type: string
+          nullable: true
+        pending_device_id:
+          type: string
+          nullable: true
+        site_id:
+          type: integer
+          nullable: true
+        team_id:
+          type: integer
+          nullable: true
+        sites:
+          type: array
+          items:
+            $ref: '#/components/schemas/SiteSummary'
+
+    AttendanceRecord:
+      type: object
+      additionalProperties: false
+      required: [id, employee_id, attendance_date, status, working_minutes, earned_salary_paise]
+      properties:
+        id:
+          type: integer
+        employee_id:
+          type: integer
+        emp_id:
+          type: string
+          nullable: true
+        employee_name:
+          type: string
+          nullable: true
+        site_id:
+          type: integer
+          nullable: true
+        site_name:
+          type: string
+          nullable: true
+        branch_code:
+          type: string
+          nullable: true
+        attendance_date:
+          type: string
+          format: date
+        status:
+          $ref: '#/components/schemas/AttendanceStatus'
+        check_in_time:
+          type: string
+          nullable: true
+        check_out_time:
+          type: string
+          nullable: true
+        check_in_lat:
+          type: number
+          nullable: true
+        check_in_lng:
+          type: number
+          nullable: true
+        check_in_distance:
+          type: number
+          nullable: true
+        check_out_lat:
+          type: number
+          nullable: true
+        check_out_lng:
+          type: number
+          nullable: true
+        check_out_distance:
+          type: number
+          nullable: true
+        working_minutes:
+          type: integer
+        earned_salary_paise:
+          type: integer
+        client_uuid:
+          type: string
+          nullable: true
+        captured_at:
+          type: string
+          nullable: true
+        gps_accuracy_m:
+          type: number
+          nullable: true
+        is_mock_location:
+          type: boolean
+        device_id:
+          type: string
+          nullable: true
+        app_version:
+          type: string
+          nullable: true
+        source:
+          $ref: '#/components/schemas/AttendanceSource'
+          nullable: true
+        geofence_skipped:
+          type: boolean
+        review_flags:
+          type: array
+          items:
+            type: string
+        review_reason:
+          type: string
+          nullable: true
+        reviewed_by:
+          type: integer
+          nullable: true
+        reviewed_at:
+          type: string
+          nullable: true
+
+    PaginatedAttendanceResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttendanceRecord'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    PayrollDayBreakdown:
+      type: object
+      additionalProperties: false
+      required: [date, day_of_week, effective_daily_paise, reason_code, earned_paise, is_sunday, is_holiday]
+      properties:
+        date:
+          type: string
+          format: date
+        day_of_week:
+          type: string
+        attendance_id:
+          type: integer
+          nullable: true
+        attendance_status:
+          type: string
+          nullable: true
+        effective_daily_paise:
+          type: integer
+        reason_code:
+          $ref: '#/components/schemas/PayrollDayReasonCode'
+        earned_paise:
+          type: integer
+        is_sunday:
+          type: boolean
+        is_holiday:
+          type: boolean
+        holiday_name:
+          type: string
+          nullable: true
+        working_minutes:
+          type: integer
+        check_in_time:
+          type: string
+          nullable: true
+        check_out_time:
+          type: string
+          nullable: true
+
+    PayrollAdjustment:
+      type: object
+      additionalProperties: false
+      required: [id, employee_id, year_month, amount_paise, reason, created_at]
+      properties:
+        id:
+          type: integer
+        employee_id:
+          type: integer
+        year_month:
+          type: string
+        amount_paise:
+          type: integer
+        reason:
+          type: string
+        created_by:
+          type: integer
+          nullable: true
+        created_by_name:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+
+    PayrollRuleVersion:
+      type: object
+      additionalProperties: false
+      required: [half_day_rule, half_day_flat_paise, half_day_factor_bp, weekly_off_paid, holiday_paid]
+      properties:
+        half_day_rule:
+          $ref: '#/components/schemas/HalfDayRule'
+        half_day_flat_paise:
+          type: integer
+        half_day_factor_bp:
+          type: integer
+        weekly_off_paid:
+          type: boolean
+        holiday_paid:
+          type: boolean
+
+    SalaryReportResponse:
+      type: object
+      additionalProperties: false
+      required: [employee_id, month, present_days, half_days, absent_days, daily_salary_paise, total_salary_paise, records]
+      properties:
+        employee_id:
+          type: integer
+        emp_id:
+          type: string
+        employee_name:
+          type: string
+        month:
+          type: string
+        joined_on:
+          type: string
+          nullable: true
+        exited_on:
+          type: string
+          nullable: true
+        holiday_state_code:
+          type: string
+          nullable: true
+        present_days:
+          type: integer
+        half_days:
+          type: integer
+        holiday_days:
+          type: integer
+        weekly_off_days:
+          type: integer
+        absent_days:
+          type: integer
+        open_days:
+          type: integer
+        pending_review_days:
+          type: integer
+        daily_salary_paise:
+          type: integer
+        gross_salary_paise:
+          type: integer
+        adjustments_paise:
+          type: integer
+        net_salary_paise:
+          type: integer
+        total_salary_paise:
+          type: integer
+        approved_reimbursements_paise:
+          type: integer
+        period_status:
+          $ref: '#/components/schemas/PeriodStatus'
+        is_locked:
+          type: boolean
+        locked_at:
+          type: string
+          nullable: true
+        as_of:
+          type: string
+        rule_version:
+          $ref: '#/components/schemas/PayrollRuleVersion'
+        days:
+          type: array
+          items:
+            $ref: '#/components/schemas/PayrollDayBreakdown'
+        adjustments:
+          type: array
+          items:
+            $ref: '#/components/schemas/PayrollAdjustment'
+        records:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttendanceRecord'
+
+    Expense:
+      type: object
+      additionalProperties: false
+      required: [id, emp_id, category, amount_paise, expense_date, status]
+      properties:
+        id:
+          type: integer
+        emp_id:
+          type: integer
+        team_id:
+          type: integer
+          nullable: true
+        state:
+          type: string
+          nullable: true
+        category:
+          $ref: '#/components/schemas/ExpenseCategory'
+        amount_paise:
+          type: integer
+        description:
+          type: string
+          nullable: true
+        bill_number:
+          type: string
+          nullable: true
+        employee_name:
+          type: string
+          nullable: true
+        emp_code:
+          type: string
+          nullable: true
+        expense_date:
+          type: string
+          format: date
+        status:
+          $ref: '#/components/schemas/ExpenseStatus'
+        created_at:
+          type: string
+          nullable: true
+
+    PaginatedExpensesResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Expense'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    CreateExpensePayload:
+      type: object
+      additionalProperties: false
+      required: [category, amount_paise, expense_date]
+      properties:
+        category:
+          $ref: '#/components/schemas/ExpenseCategory'
+        amount_paise:
+          type: integer
+          minimum: 1
+          maximum: 100000000
+        description:
+          type: string
+          maxLength: 2000
+        bill_number:
+          type: string
+          nullable: true
+          maxLength: 64
+        expense_date:
+          type: string
+          format: date
+
+    UpdateExpenseStatusPayload:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          $ref: '#/components/schemas/ExpenseStatus'
+
+    SecurityFormItemInput:
+      type: object
+      additionalProperties: false
+      required: [equipment_id, quantity]
+      properties:
+        equipment_id:
+          type: integer
+          minimum: 1
+        quantity:
+          type: integer
+          minimum: 0
+          maximum: 9999
+
+    SecurityFormPayload:
+      type: object
+      additionalProperties: false
+      required: [branch_code]
+      properties:
+        branch_code:
+          type: string
+          minLength: 1
+          maxLength: 100
+        address:
+          type: string
+          maxLength: 2000
+        state:
+          type: string
+          maxLength: 100
+        section_configs:
+          type: object
+        sections:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              $ref: '#/components/schemas/SecurityFormItemInput'
+        requirements:
+          type: array
+          items:
+            $ref: '#/components/schemas/SecurityFormItemInput'
+        installations:
+          type: array
+          items:
+            $ref: '#/components/schemas/SecurityFormItemInput'
+
+    SecurityForm:
+      type: object
+      additionalProperties: false
+      required: [id, branch_code]
+      properties:
+        id:
+          type: integer
+        employee_id:
+          type: integer
+          nullable: true
+        uuid:
+          type: string
+          nullable: true
+        branch_code:
+          type: string
+        address:
+          type: string
+          nullable: true
+        state:
+          type: string
+          nullable: true
+        section_configs:
+          type: object
+          nullable: true
+        created_at:
+          type: string
+          nullable: true
+
+    PaginatedSecurityFormsResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/SecurityForm'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    LocationSnapshot:
+      type: object
+      additionalProperties: false
+      required: [employee_id, last_known_at]
+      properties:
+        employee_id:
+          type: integer
+        lat:
+          type: number
+          nullable: true
+        lng:
+          type: number
+          nullable: true
+        accuracy_m:
+          type: number
+          nullable: true
+        last_known_at:
+          type: string
+          nullable: true
+
+    AdminUserSummary:
+      type: object
+      additionalProperties: false
+      required: [id, username, is_super_admin, is_active, must_change_password]
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        is_super_admin:
+          type: boolean
+        is_active:
+          type: boolean
+        must_change_password:
+          type: boolean
+        created_at:
+          type: string
+          nullable: true
+
+    CreateAdminPayload:
+      type: object
+      additionalProperties: false
+      required: [username]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 64
+        is_super_admin:
+          type: boolean
+
+    CreateAdminResponse:
+      type: object
+      additionalProperties: false
+      required: [success, id, temporary_password, must_change_password]
+      properties:
+        success:
+          type: boolean
+        id:
+          type: integer
+        temporary_password:
+          type: string
+        must_change_password:
+          type: boolean
+
+    ToggleStatusPayload:
+      type: object
+      additionalProperties: false
+      required: [is_active]
+      properties:
+        is_active:
+          type: boolean
+
+    InvoiceSummary:
+      type: object
+      additionalProperties: false
+      required: [id, invoice_no, invoice_date, total_amount_paise, status]
+      properties:
+        id:
+          type: integer
+        invoice_no:
+          type: string
+        invoice_date:
+          type: string
+          format: date
+        client_name:
+          type: string
+          nullable: true
+        site_id:
+          type: string
+          nullable: true
+        total_amount_paise:
+          type: integer
+        status:
+          $ref: '#/components/schemas/InvoiceStatus'
+
+    PaginatedInvoicesResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/InvoiceSummary'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    CheckInPayload:
+      type: object
+      additionalProperties: false
+      required: [site_id, lat, lng, accuracy_m, is_mock, captured_at, client_uuid, device_id]
+      properties:
+        site_id:
+          type: integer
+          minimum: 1
+        lat:
+          type: number
+          minimum: -90
+          maximum: 90
+        lng:
+          type: number
+          minimum: -180
+          maximum: 180
+        accuracy_m:
+          type: number
+          minimum: 0
+          maximum: 100000
+        is_mock:
+          type: boolean
+        captured_at:
+          type: string
+          format: date-time
+        client_uuid:
+          type: string
+          minLength: 8
+          maxLength: 64
+        device_id:
+          type: string
+          minLength: 3
+          maxLength: 191
+        app_version:
+          type: string
+          minLength: 1
+          maxLength: 32
+        source:
+          $ref: '#/components/schemas/AttendanceSource'
+        request_approval:
+          type: boolean
+
+    CheckOutPayload:
+      type: object
+      additionalProperties: false
+      required: [lat, lng, accuracy_m, is_mock, captured_at, client_uuid, device_id]
+      properties:
+        lat:
+          type: number
+          minimum: -90
+          maximum: 90
+        lng:
+          type: number
+          minimum: -180
+          maximum: 180
+        accuracy_m:
+          type: number
+          minimum: 0
+          maximum: 100000
+        is_mock:
+          type: boolean
+        captured_at:
+          type: string
+          format: date-time
+        client_uuid:
+          type: string
+          minLength: 8
+          maxLength: 64
+        device_id:
+          type: string
+          minLength: 3
+          maxLength: 191
+        app_version:
+          type: string
+          minLength: 1
+          maxLength: 32
+        source:
+          $ref: '#/components/schemas/AttendanceSource'
+        request_approval:
+          type: boolean
+
+    AttendanceActionResponse:
+      type: object
+      additionalProperties: false
+      required: [success, message, attendance, distance_meters, geofence_radius_meters, geofence_skipped, flags]
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        idempotent_replay:
+          type: boolean
+        attendance:
+          $ref: '#/components/schemas/AttendanceRecord'
+        distance_meters:
+          type: integer
+        geofence_radius_meters:
+          type: integer
+        geofence_skipped:
+          type: boolean
+        flags:
+          type: array
+          items:
+            type: string
+
+    AttendanceReviewPayload:
+      type: object
+      additionalProperties: false
+      required: [status, reason]
+      properties:
+        status:
+          type: string
+          enum: [PRESENT, HALF_DAY, ABSENT, REJECTED]
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 500
+        approve_device:
+          type: boolean
+
+    AttendanceStatusOverridePayload:
+      type: object
+      additionalProperties: false
+      required: [employee_id, date, status, reason]
+      properties:
+        employee_id:
+          type: integer
+          minimum: 1
+        date:
+          type: string
+          format: date
+        site_id:
+          type: integer
+          minimum: 1
+          nullable: true
+        status:
+          type: string
+          enum: [PRESENT, HALF_DAY, ABSENT, PENDING_REVIEW, REJECTED]
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 500
+
+    ApproveDevicePayload:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        device_id:
+          type: string
+          minLength: 3
+          maxLength: 191
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 500
+
+    UpdatePayrollSettingsPayload:
+      type: object
+      additionalProperties: false
+      required: [half_day_rule, half_day_flat_paise, half_day_factor_bp, weekly_off_paid, holiday_paid]
+      properties:
+        half_day_rule:
+          $ref: '#/components/schemas/HalfDayRule'
+        half_day_flat_paise:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        half_day_factor_bp:
+          type: integer
+          minimum: 0
+          maximum: 10000
+        weekly_off_paid:
+          type: boolean
+        holiday_paid:
+          type: boolean
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 500
+
+    SalaryHistoryEntry:
+      type: object
+      additionalProperties: false
+      required: [id, employee_id, daily_paise, effective_from, created_at]
+      properties:
+        id:
+          type: integer
+        employee_id:
+          type: integer
+        daily_paise:
+          type: integer
+        effective_from:
+          type: string
+          format: date
+        reason:
+          type: string
+          nullable: true
+        created_by:
+          type: integer
+          nullable: true
+        created_at:
+          type: string
+
+    SalaryHistoryListResponse:
+      type: object
+      additionalProperties: false
+      required: [employee_id, current_daily_paise, items]
+      properties:
+        employee_id:
+          type: integer
+        current_daily_paise:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SalaryHistoryEntry'
+
+    CreateSalaryHistoryPayload:
+      type: object
+      additionalProperties: false
+      required: [daily_paise, effective_from, reason]
+      properties:
+        daily_paise:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        effective_from:
+          type: string
+          format: date
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 500
+
+    CreatePayrollAdjustmentPayload:
+      type: object
+      additionalProperties: false
+      required: [employee_id, year_month, amount_paise, reason]
+      properties:
+        employee_id:
+          type: integer
+          minimum: 1
+        year_month:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+        amount_paise:
+          type: integer
+          minimum: -100000000
+          maximum: 100000000
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 500
+
+    LockPeriodPayload:
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 500
+
+    UnlockPeriodPayload:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 500
+
+    HolidayMissingAlert:
+      type: object
+      additionalProperties: false
+      required: [show_alert, target_year, message]
+      properties:
+        show_alert:
+          type: boolean
+        target_year:
+          type: integer
+        message:
+          type: string
+
+    PayrollSummaryEmployee:
+      type: object
+      additionalProperties: false
+      required:
+        - employee_id
+        - emp_id
+        - employee_name
+        - daily_salary_paise
+        - present_days
+        - half_days
+        - holiday_days
+        - weekly_off_days
+        - absent_days
+        - open_days
+        - pending_review_days
+        - gross_salary_paise
+        - adjustments_paise
+        - net_salary_paise
+        - approved_reimbursements_paise
+      properties:
+        employee_id:
+          type: integer
+        emp_id:
+          type: string
+        employee_name:
+          type: string
+        state:
+          type: string
+          nullable: true
+        holiday_state_code:
+          type: string
+          nullable: true
+        joined_on:
+          type: string
+          nullable: true
+        exited_on:
+          type: string
+          nullable: true
+        daily_salary_paise:
+          type: integer
+        present_days:
+          type: integer
+        half_days:
+          type: integer
+        holiday_days:
+          type: integer
+        weekly_off_days:
+          type: integer
+        absent_days:
+          type: integer
+        open_days:
+          type: integer
+        pending_review_days:
+          type: integer
+        gross_salary_paise:
+          type: integer
+        adjustments_paise:
+          type: integer
+        net_salary_paise:
+          type: integer
+        approved_reimbursements_paise:
+          type: integer
+
+    PayrollSummaryTotals:
+      type: object
+      additionalProperties: false
+      required: [employee_count, gross_salary_paise, adjustments_paise, net_salary_paise, approved_reimbursements_paise]
+      properties:
+        employee_count:
+          type: integer
+        gross_salary_paise:
+          type: integer
+        adjustments_paise:
+          type: integer
+        net_salary_paise:
+          type: integer
+        approved_reimbursements_paise:
+          type: integer
+
+    PayrollSummaryResponse:
+      type: object
+      additionalProperties: false
+      required: [year_month, period_status, is_locked, pending_review_count, as_of, settings, totals, employees]
+      properties:
+        year_month:
+          type: string
+        period_status:
+          $ref: '#/components/schemas/PeriodStatus'
+        is_locked:
+          type: boolean
+        locked_at:
+          type: string
+          nullable: true
+        locked_by:
+          type: integer
+          nullable: true
+        pending_review_count:
+          type: integer
+        as_of:
+          type: string
+        holiday_alert:
+          $ref: '#/components/schemas/HolidayMissingAlert'
+          nullable: true
+        settings:
+          $ref: '#/components/schemas/PayrollRuleVersion'
+        totals:
+          $ref: '#/components/schemas/PayrollSummaryTotals'
+        employees:
+          type: array
+          items:
+            $ref: '#/components/schemas/PayrollSummaryEmployee'
+
+    HolidayItem:
+      type: object
+      additionalProperties: false
+      required: [id, state_code, holiday_date, name]
+      properties:
+        id:
+          type: integer
+        state_code:
+          type: string
+        holiday_date:
+          type: string
+          format: date
+        name:
+          type: string
+
+    HolidaysResponse:
+      type: object
+      additionalProperties: false
+      required: [year, holidays, missing_next_year_alert]
+      properties:
+        year:
+          type: integer
+        state_code:
+          type: string
+          nullable: true
+        states:
+          type: array
+          items:
+            type: string
+        holidays:
+          type: array
+          items:
+            $ref: '#/components/schemas/HolidayItem'
+        missing_next_year_alert:
+          $ref: '#/components/schemas/HolidayMissingAlert'
+
+    ImportHolidaysCsvPayload:
+      type: object
+      additionalProperties: false
+      required: [csv]
+      properties:
+        csv:
+          type: string
+          minLength: 5
+          maxLength: 524288
+        replace_year:
+          type: integer
+          minimum: 2020
+          maximum: 2100
+
+    ImportHolidaysCsvResponse:
+      type: object
+      additionalProperties: false
+      required: [success, imported, updated, skipped, errors]
+      properties:
+        success:
+          type: boolean
+        imported:
+          type: integer
+        updated:
+          type: integer
+        skipped:
+          type: integer
+        errors:
+          type: array
+          items:
+            type: string
+
+    BulkAssignTargetType:
+      type: string
+      enum: [employee, team]
+
+    BulkAssignMode:
+      type: string
+      enum: [ASSIGN_IF_FREE, REASSIGN]
+
+    TeamMemberAction:
+      type: string
+      enum: [ADD, REMOVE]
+
+    PaginatedSitesResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/SiteSummary'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    SiteActionResponse:
+      type: object
+      additionalProperties: false
+      required: [success, message, site]
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        site:
+          $ref: '#/components/schemas/SiteSummary'
+
+    CreateSitePayload:
+      type: object
+      additionalProperties: false
+      required: [name, code]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        code:
+          type: string
+          minLength: 1
+          maxLength: 50
+        address:
+          type: string
+          nullable: true
+          maxLength: 2000
+        state:
+          type: string
+          nullable: true
+          maxLength: 100
+        city:
+          type: string
+          nullable: true
+          maxLength: 100
+        operational_status:
+          type: string
+          maxLength: 50
+        status:
+          type: string
+          enum: [ACTIVE, INACTIVE]
+        latitude:
+          type: number
+          nullable: true
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: number
+          nullable: true
+          minimum: -180
+          maximum: 180
+        geofence_radius:
+          type: integer
+          nullable: true
+          minimum: 10
+          maximum: 50000
+        location_status:
+          $ref: '#/components/schemas/SiteLocationStatus'
+        team_id:
+          type: integer
+          nullable: true
+          minimum: 1
+
+    UpdateSitePayload:
+      type: object
+      additionalProperties: false
+      required: [name, code]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        code:
+          type: string
+          minLength: 1
+          maxLength: 50
+        address:
+          type: string
+          nullable: true
+          maxLength: 2000
+        state:
+          type: string
+          nullable: true
+          maxLength: 100
+        city:
+          type: string
+          nullable: true
+          maxLength: 100
+        operational_status:
+          type: string
+          maxLength: 50
+        status:
+          type: string
+          enum: [ACTIVE, INACTIVE]
+        latitude:
+          type: number
+          nullable: true
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: number
+          nullable: true
+          minimum: -180
+          maximum: 180
+        geofence_radius:
+          type: integer
+          nullable: true
+          minimum: 10
+          maximum: 50000
+        location_status:
+          $ref: '#/components/schemas/SiteLocationStatus'
+        team_id:
+          type: integer
+          nullable: true
+          minimum: 1
+
+    BulkAssignFilter:
+      type: object
+      additionalProperties: false
+      properties:
+        state:
+          type: string
+          maxLength: 100
+        search:
+          type: string
+          maxLength: 100
+        status:
+          type: string
+          enum: [ACTIVE, INACTIVE]
+        team_id:
+          type: integer
+          nullable: true
+        only_free:
+          type: boolean
+
+    BulkAssignSitesPayload:
+      type: object
+      additionalProperties: false
+      required: [target_type, mode]
+      properties:
+        site_ids:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+        branch_codes:
+          type: array
+          items:
+            type: string
+        filter:
+          $ref: '#/components/schemas/BulkAssignFilter'
+        target_type:
+          $ref: '#/components/schemas/BulkAssignTargetType'
+        employee_id:
+          type: integer
+          nullable: true
+          minimum: 1
+        team_id:
+          type: integer
+          nullable: true
+          minimum: 1
+        mode:
+          $ref: '#/components/schemas/BulkAssignMode'
+
+    BulkAssignSkippedItem:
+      type: object
+      additionalProperties: false
+      required: [site_id, code, name, reason]
+      properties:
+        site_id:
+          type: integer
+        code:
+          type: string
+        name:
+          type: string
+        reason:
+          type: string
+
+    BulkAssignFailedItem:
+      type: object
+      additionalProperties: false
+      required: [identifier, reason]
+      properties:
+        identifier:
+          type: string
+        reason:
+          type: string
+
+    BulkAssignSitesResponse:
+      type: object
+      additionalProperties: false
+      required: [success, total_matched, chunks_processed, assigned, skipped, failed]
+      properties:
+        success:
+          type: boolean
+        total_matched:
+          type: integer
+        chunks_processed:
+          type: integer
+        assigned:
+          type: integer
+        skipped:
+          type: array
+          items:
+            $ref: '#/components/schemas/BulkAssignSkippedItem'
+        failed:
+          type: array
+          items:
+            $ref: '#/components/schemas/BulkAssignFailedItem'
+
+    SitePickingSettingPayload:
+      type: object
+      additionalProperties: false
+      required: [max_active_sites_per_employee]
+      properties:
+        max_active_sites_per_employee:
+          type: integer
+          minimum: 0
+          maximum: 5000
+
+    SitePickingSettingResponse:
+      type: object
+      additionalProperties: false
+      required: [max_active_sites_per_employee, is_unlimited]
+      properties:
+        max_active_sites_per_employee:
+          type: integer
+        is_unlimited:
+          type: boolean
+
+    UpdateEmployeePickingPayload:
+      type: object
+      additionalProperties: false
+      required: [can_self_pick_sites]
+      properties:
+        designation:
+          type: string
+          nullable: true
+          maxLength: 100
+        can_self_pick_sites:
+          type: boolean
+
+    TeamMemberSummary:
+      type: object
+      additionalProperties: false
+      required: [id, emp_id, name, status, can_self_pick_sites]
+      properties:
+        id:
+          type: integer
+        emp_id:
+          type: string
+        name:
+          type: string
+        email:
+          type: string
+          nullable: true
+        phone:
+          type: string
+          nullable: true
+        designation:
+          type: string
+          nullable: true
+        state:
+          type: string
+          nullable: true
+        status:
+          type: string
+        can_self_pick_sites:
+          type: boolean
+
+    TeamSummary:
+      type: object
+      additionalProperties: false
+      required: [id, name, member_count, site_count, present_today]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        lead_employee_id:
+          type: integer
+          nullable: true
+        lead_employee_name:
+          type: string
+          nullable: true
+        state:
+          type: string
+          nullable: true
+        site_id:
+          type: integer
+          nullable: true
+        member_count:
+          type: integer
+        site_count:
+          type: integer
+        present_today:
+          type: integer
+        created_at:
+          type: string
+          nullable: true
+
+    TeamsListResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/TeamSummary'
+
+    TeamPayrollSummary:
+      type: object
+      additionalProperties: false
+      required: [month, employee_count, gross_salary_paise, net_salary_paise, approved_reimbursements_paise]
+      properties:
+        month:
+          type: string
+        employee_count:
+          type: integer
+        gross_salary_paise:
+          type: integer
+        net_salary_paise:
+          type: integer
+        approved_reimbursements_paise:
+          type: integer
+
+    TeamDetail:
+      type: object
+      additionalProperties: false
+      required: [team, members, sites, today_attendance, payroll_summary]
+      properties:
+        team:
+          $ref: '#/components/schemas/TeamSummary'
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/TeamMemberSummary'
+        sites:
+          type: array
+          items:
+            $ref: '#/components/schemas/SiteSummary'
+        today_attendance:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttendanceRecord'
+        payroll_summary:
+          $ref: '#/components/schemas/TeamPayrollSummary'
+
+    CreateTeamPayload:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 255
+        lead_employee_id:
+          type: integer
+          nullable: true
+          minimum: 1
+        state:
+          type: string
+          nullable: true
+          maxLength: 100
+        site_id:
+          type: integer
+          nullable: true
+          minimum: 1
+
+    UpdateTeamPayload:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 255
+        lead_employee_id:
+          type: integer
+          nullable: true
+          minimum: 1
+        state:
+          type: string
+          nullable: true
+          maxLength: 100
+        site_id:
+          type: integer
+          nullable: true
+          minimum: 1
+
+    BulkTeamMembersPayload:
+      type: object
+      additionalProperties: false
+      required: [action, employee_ids]
+      properties:
+        action:
+          $ref: '#/components/schemas/TeamMemberAction'
+        employee_ids:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+
+    GeocodeStatus:
+      type: string
+      enum: [NONE, QUEUED, GEOCODED, FAILED]
+
+    GeocodeSiteResponse:
+      type: object
+      additionalProperties: false
+      required: [success, found, used_cache, attempts, confidence, location_status, site]
+      properties:
+        success:
+          type: boolean
+        found:
+          type: boolean
+        used_cache:
+          type: boolean
+        query_used:
+          type: string
+          nullable: true
+        attempts:
+          type: integer
+        confidence:
+          type: number
+        location_status:
+          $ref: '#/components/schemas/SiteLocationStatus'
+        site:
+          $ref: '#/components/schemas/SiteSummary'
+
+    QueueGeocodePayload:
+      type: object
+      additionalProperties: false
+      properties:
+        site_ids:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+        only_missing:
+          type: boolean
+
+    QueueGeocodeResponse:
+      type: object
+      additionalProperties: false
+      required: [success, queued, skipped_already_queued]
+      properties:
+        success:
+          type: boolean
+        queued:
+          type: integer
+        skipped_already_queued:
+          type: integer
+
+    SiteLocationSuggestion:
+      type: object
+      additionalProperties: false
+      required: [site_id, has_suggestion]
+      properties:
+        site_id:
+          type: integer
+        has_suggestion:
+          type: boolean
+        attendance_id:
+          type: integer
+          nullable: true
+        employee_id:
+          type: integer
+          nullable: true
+        employee_name:
+          type: string
+          nullable: true
+        lat:
+          type: number
+          nullable: true
+        lng:
+          type: number
+          nullable: true
+        accuracy_m:
+          type: number
+          nullable: true
+        captured_at:
+          type: string
+          nullable: true
+
+    VerifySiteLocationPayload:
+      type: object
+      additionalProperties: false
+      properties:
+        latitude:
+          type: number
+          nullable: true
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: number
+          nullable: true
+          minimum: -180
+          maximum: 180
+        geofence_radius:
+          type: integer
+          nullable: true
+          minimum: 10
+          maximum: 50000
+        use_first_checkin:
+          type: boolean
+
+    BulkVerifySitesPayload:
+      type: object
+      additionalProperties: false
+      required: [site_ids]
+      properties:
+        site_ids:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            type: integer
+            minimum: 1
+
+    BulkVerifySiteSkip:
+      type: object
+      additionalProperties: false
+      required: [site_id, code, name, reason]
+      properties:
+        site_id:
+          type: integer
+        code:
+          type: string
+        name:
+          type: string
+        reason:
+          type: string
+
+    BulkVerifySitesResponse:
+      type: object
+      additionalProperties: false
+      required: [success, verified, skipped]
+      properties:
+        success:
+          type: boolean
+        verified:
+          type: integer
+        skipped:
+          type: array
+          items:
+            $ref: '#/components/schemas/BulkVerifySiteSkip'
+
+    LocationPingInput:
+      type: object
+      additionalProperties: false
+      required: [client_uuid, lat, lng, accuracy_m, is_mock, captured_at]
+      properties:
+        client_uuid:
+          type: string
+          minLength: 8
+          maxLength: 64
+        lat:
+          type: number
+          minimum: -90
+          maximum: 90
+        lng:
+          type: number
+          minimum: -180
+          maximum: 180
+        accuracy_m:
+          type: number
+          minimum: 0
+          maximum: 100000
+        speed:
+          type: number
+          nullable: true
+          minimum: 0
+          maximum: 500
+        is_mock:
+          type: boolean
+        captured_at:
+          type: string
+          minLength: 10
+          maxLength: 64
+
+    LocationBatchPayload:
+      type: object
+      additionalProperties: false
+      required: [points]
+      properties:
+        points:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/LocationPingInput'
+
+    LocationBatchResponse:
+      type: object
+      additionalProperties: false
+      required: [success, attendance_id, received, inserted, duplicate_ignored, dropped_accuracy]
+      properties:
+        success:
+          type: boolean
+        attendance_id:
+          type: integer
+        received:
+          type: integer
+        inserted:
+          type: integer
+        duplicate_ignored:
+          type: integer
+        dropped_accuracy:
+          type: integer
+
+    LiveEmployeeLocationItem:
+      type: object
+      additionalProperties: false
+      required: [employee_id, emp_id, employee_name, lat, lng, accuracy_m, is_mock, captured_at, received_at, is_stale, live_status, stale_minutes]
+      properties:
+        employee_id:
+          type: integer
+        emp_id:
+          type: string
+        employee_name:
+          type: string
+        team_id:
+          type: integer
+          nullable: true
+        team_name:
+          type: string
+          nullable: true
+        state:
+          type: string
+          nullable: true
+        site_id:
+          type: integer
+          nullable: true
+        site_name:
+          type: string
+          nullable: true
+        site_code:
+          type: string
+          nullable: true
+        site_lat:
+          type: number
+          nullable: true
+        site_lng:
+          type: number
+          nullable: true
+        site_geofence_radius:
+          type: integer
+          nullable: true
+        attendance_id:
+          type: integer
+          nullable: true
+        attendance_status:
+          type: string
+          nullable: true
+        lat:
+          type: number
+        lng:
+          type: number
+        accuracy_m:
+          type: number
+        speed:
+          type: number
+          nullable: true
+        is_mock:
+          type: boolean
+        captured_at:
+          type: string
+        received_at:
+          type: string
+        is_stale:
+          type: boolean
+        live_status:
+          type: string
+          enum: [LIVE, STALE]
+        stale_minutes:
+          type: integer
+
+    LiveLocationsResponse:
+      type: object
+      additionalProperties: false
+      required: [server_time, total, live_count, stale_count, employees]
+      properties:
+        server_time:
+          type: string
+        total:
+          type: integer
+        live_count:
+          type: integer
+        stale_count:
+          type: integer
+        employees:
+          type: array
+          items:
+            $ref: '#/components/schemas/LiveEmployeeLocationItem'
+
+    TrailPoint:
+      type: object
+      additionalProperties: false
+      required: [lat, lng, accuracy_m, is_mock, captured_at]
+      properties:
+        lat:
+          type: number
+        lng:
+          type: number
+        accuracy_m:
+          type: number
+        speed:
+          type: number
+          nullable: true
+        is_mock:
+          type: boolean
+        captured_at:
+          type: string
+
+    EmployeeTrailResponse:
+      type: object
+      additionalProperties: false
+      required: [employee_id, employee_name, emp_id, date, epsilon_m, raw_point_count, simplified_point_count, total_distance_m, encoded_polyline, points]
+      properties:
+        employee_id:
+          type: integer
+        employee_name:
+          type: string
+        emp_id:
+          type: string
+        date:
+          type: string
+        epsilon_m:
+          type: number
+        raw_point_count:
+          type: integer
+        simplified_point_count:
+          type: integer
+        total_distance_m:
+          type: integer
+        encoded_polyline:
+          type: string
+        points:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrailPoint'
+
+    LocationSettingsResponse:
+      type: object
+      additionalProperties: false
+      required: [location_retention_days, map_tile_configured]
+      properties:
+        location_retention_days:
+          type: integer
+        map_tile_configured:
+          type: boolean
+
+    UpdateLocationSettingsPayload:
+      type: object
+      additionalProperties: false
+      required: [location_retention_days]
+      properties:
+        location_retention_days:
+          type: integer
+          minimum: 1
+          maximum: 3650
+
+    RouteCoordinate:
+      type: object
+      additionalProperties: false
+      required: [lat, lng]
+      properties:
+        lat:
+          type: number
+        lng:
+          type: number
+
+    RouteResponse:
+      type: object
+      additionalProperties: false
+      required: [distance_m, duration_s, encoded_polyline, provider, is_fallback, cached, from, to]
+      properties:
+        distance_m:
+          type: integer
+        duration_s:
+          type: integer
+        encoded_polyline:
+          type: string
+        provider:
+          type: string
+        is_fallback:
+          type: boolean
+        cached:
+          type: boolean
+        from:
+          $ref: '#/components/schemas/RouteCoordinate'
+        to:
+          $ref: '#/components/schemas/RouteCoordinate'
+
+    DashboardLiveAttendanceRow:
+      type: object
+      additionalProperties: false
+      required: [id, employee_id, emp_id, employee_name, status]
+      properties:
+        id:
+          type: integer
+        employee_id:
+          type: integer
+        emp_id:
+          type: string
+        employee_name:
+          type: string
+        site_id:
+          type: integer
+          nullable: true
+        site_name:
+          type: string
+          nullable: true
+        site_code:
+          type: string
+          nullable: true
+        status:
+          type: string
+        check_in_time:
+          type: string
+          nullable: true
+        check_out_time:
+          type: string
+          nullable: true
+        working_minutes:
+          type: integer
+        gps_accuracy_m:
+          type: number
+          nullable: true
+        is_mock_location:
+          type: boolean
+        review_flags:
+          type: array
+          items:
+            type: string
+
+    DashboardNeedsAttention:
+      type: object
+      additionalProperties: false
+      required: [total_count, pending_review_attendance, pending_expenses, unverified_sites, unassigned_sites, missing_holidays]
+      properties:
+        total_count:
+          type: integer
+        pending_review_attendance:
+          type: integer
+        pending_expenses:
+          type: integer
+        unverified_sites:
+          type: integer
+        unassigned_sites:
+          type: integer
+        missing_holidays:
+          type: boolean
+        missing_holidays_year:
+          type: integer
+          nullable: true
+        missing_holidays_message:
+          type: string
+          nullable: true
+
+    DashboardLocationsSnapshot:
+      type: object
+      additionalProperties: false
+      required: [tracked_count, live_count, stale_count]
+      properties:
+        tracked_count:
+          type: integer
+        live_count:
+          type: integer
+        stale_count:
+          type: integer
+
+    DashboardOverviewResponse:
+      type: object
+      additionalProperties: false
+      required: [as_of, today_ist, month, active_employees, present_today, checked_in_now, payroll_accrued_month_paise, payroll_as_of, needs_attention, locations_snapshot, live_attendance]
+      properties:
+        as_of:
+          type: string
+        today_ist:
+          type: string
+        month:
+          type: string
+        active_employees:
+          type: integer
+        present_today:
+          type: integer
+        checked_in_now:
+          type: integer
+        payroll_accrued_month_paise:
+          type: integer
+        payroll_as_of:
+          type: string
+        needs_attention:
+          $ref: '#/components/schemas/DashboardNeedsAttention'
+        locations_snapshot:
+          $ref: '#/components/schemas/DashboardLocationsSnapshot'
+        live_attendance:
+          type: array
+          items:
+            $ref: '#/components/schemas/DashboardLiveAttendanceRow'
+
+paths:
+  /app/config:
+    get:
+      operationId: getAppConfig
+      summary: Public mobile/web runtime config and server clock
+      responses:
+        '200':
+          description: Application runtime configuration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppConfigResponse'
+
+  /auth/csrf-token:
+    get:
+      operationId: getCsrfToken
+      summary: Issue or return active CSRF token for cookie sessions
+      responses:
+        '200':
+          description: Active CSRF token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CsrfTokenResponse'
+
+  /auth/login:
+    post:
+      operationId: loginAdmin
+      summary: Admin sign-in (web session cookie or mobile Bearer token pair)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminLoginRequest'
+      responses:
+        '200':
+          description: Authenticated session details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSessionResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /auth/otp/request:
+    post:
+      operationId: requestEmployeeOtp
+      summary: Request passwordless login OTP (rate-limited and daily-capped)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OtpRequestPayload'
+      responses:
+        '200':
+          description: Generic confirmation without email enumeration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OtpRequestResponse'
+        '429':
+          description: IP, email rate-limit, or daily OTP quota exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /auth/otp/verify:
+    post:
+      operationId: verifyEmployeeOtp
+      summary: Verify employee OTP and create cookie session (web) or token pair (mobile)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OtpVerifyPayload'
+      responses:
+        '200':
+          description: Authenticated employee session or tokens
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSessionResponse'
+        '401':
+          description: Invalid or expired OTP
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /auth/refresh:
+    post:
+      operationId: refreshAuthTokens
+      summary: Rotate refresh token and issue fresh 15m access token (revokes device sessions on reuse)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenPayload'
+      responses:
+        '200':
+          description: Rotated token pair
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+        '401':
+          description: Invalid, expired, revoked, or reused refresh token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /auth/logout:
+    post:
+      operationId: logoutSession
+      summary: Logout active web cookie or mobile Bearer session
+      responses:
+        '200':
+          description: Session terminated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericSuccessResponse'
+
+  /auth/change-password:
+    post:
+      operationId: changeAdminPassword
+      summary: Rotate admin password (allowed during forced must_change_password lock)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordPayload'
+      responses:
+        '200':
+          description: Password updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericSuccessResponse'
+        '400':
+          description: Validation error or invalid current password
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /auth/session:
+    get:
+      operationId: getAuthSession
+      summary: Inspect current authenticated session context
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Active session info
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSessionResponse'
+        '401':
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /me:
+    get:
+      operationId: getMyProfile
+      summary: Current employee profile
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Employee profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmployeeProfile'
+
+  /me/attendance:
+    get:
+      operationId: listMyAttendance
+      summary: Paginated attendance records for acting employee
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PerPageParam'
+      responses:
+        '200':
+          description: Paginated attendance
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedAttendanceResponse'
+
+  /me/salary:
+    get:
+      operationId: getMySalary
+      summary: Monthly salary summary for acting employee
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: month
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}$'
+      responses:
+        '200':
+          description: Salary report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SalaryReportResponse'
+
+  /me/expenses:
+    get:
+      operationId: listMyExpenses
+      summary: Paginated expenses owned by acting employee
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PerPageParam'
+      responses:
+        '200':
+          description: Paginated expense list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedExpensesResponse'
+    post:
+      operationId: createMyExpense
+      summary: Submit an expense claim as acting employee (supports Idempotency-Key)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateExpensePayload'
+      responses:
+        '201':
+          description: Expense created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Expense'
+
+  /me/expenses/{id}:
+    get:
+      operationId: getMyExpenseById
+      summary: View a single expense (strict owner check)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Expense detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Expense'
+        '403':
+          description: Forbidden for non-owner employee
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /employees/{id}:
+    get:
+      operationId: getEmployeeById
+      summary: View employee profile (Admin or self only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Employee profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmployeeProfile'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /employees/{id}/attendance:
+    get:
+      operationId: getEmployeeAttendance
+      summary: Paginated attendance for specific employee (Admin or self only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PerPageParam'
+      responses:
+        '200':
+          description: Paginated attendance
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedAttendanceResponse'
+
+  /employees/{id}/salary:
+    get:
+      operationId: getEmployeeSalary
+      summary: Employee monthly salary report (Admin or self only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: month
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}$'
+      responses:
+        '200':
+          description: Salary summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SalaryReportResponse'
+
+  /employees/{id}/expenses:
+    get:
+      operationId: getEmployeeExpenses
+      summary: Paginated expenses for specific employee (Admin or self only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PerPageParam'
+      responses:
+        '200':
+          description: Paginated expenses
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedExpensesResponse'
+
+  /employees/{id}/locations:
+    get:
+      operationId: getEmployeeLocations
+      summary: Last known location snapshot for employee (Admin or self only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Location snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocationSnapshot'
+
+  /expenses:
+    get:
+      operationId: listAllExpenses
+      summary: List all expenses (Admin only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PerPageParam'
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [ALL, PENDING, APPROVED, REJECTED]
+      responses:
+        '200':
+          description: Paginated expenses
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedExpensesResponse'
+
+  /expenses/{id}/status:
+    put:
+      operationId: updateExpenseStatus
+      summary: Approve or reject an expense (Admin only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateExpenseStatusPayload'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericSuccessResponse'
+
+  /security-forms:
+    get:
+      operationId: listSecurityForms
+      summary: Paginated security survey forms (Admin sees all; employee sees own)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PerPageParam'
+      responses:
+        '200':
+          description: Paginated security forms
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedSecurityFormsResponse'
+    post:
+      operationId: createSecurityForm
+      summary: Create a security survey form (supports Idempotency-Key)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SecurityFormPayload'
+      responses:
+        '201':
+          description: Created security form
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecurityForm'
+
+  /security-forms/{id}:
+    get:
+      operationId: getSecurityFormById
+      summary: View a security survey form (Admin or owning employee only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Security form detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecurityForm'
+    put:
+      operationId: updateSecurityForm
+      summary: Update a security survey form (Admin or owning employee only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SecurityFormPayload'
+      responses:
+        '200':
+          description: Form updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericSuccessResponse'
+    delete:
+      operationId: deleteSecurityForm
+      summary: Delete a security survey form (Admin or owning employee only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Form deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericSuccessResponse'
+
+  /invoices:
+    get:
+      operationId: listInvoices
+      summary: Paginated invoices (Admin only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PerPageParam'
+      responses:
+        '200':
+          description: Paginated invoices
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedInvoicesResponse'
+
+  /admin/admins:
+    get:
+      operationId: listAdmins
+      summary: List all admin accounts (Super Admin only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Admin users list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AdminUserSummary'
+    post:
+      operationId: createAdmin
+      summary: Create an admin account with one-time generated temporary password (Super Admin only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAdminPayload'
+      responses:
+        '201':
+          description: Created admin account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateAdminResponse'
+
+  /admin/admins/{id}/toggle:
+    put:
+      operationId: toggleAdminStatus
+      summary: Block or unblock an admin account (revokes all sessions immediately)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ToggleStatusPayload'
+      responses:
+        '200':
+          description: Admin status updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericSuccessResponse'
+
+  /admin/employees/{id}/toggle:
+    put:
+      operationId: toggleEmployeeStatus
+      summary: Block or unblock an employee account (revokes all web & device sessions immediately)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ToggleStatusPayload'
+      responses:
+        '200':
+          description: Employee status updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericSuccessResponse'
+
+  /me/attendance/check-in:
+    post:
+      operationId: checkInAttendance
+      summary: Location-based attendance check-in (no photo; supports Idempotency-Key & client_uuid)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckInPayload'
+      responses:
+        '201':
+          description: Check-in recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttendanceActionResponse'
+        '422':
+          description: Outside geofence, low GPS accuracy, or site/device check failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /me/attendance/check-out:
+    post:
+      operationId: checkOutAttendance
+      summary: Location-based attendance check-out computing server working_minutes
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckOutPayload'
+      responses:
+        '200':
+          description: Check-out completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttendanceActionResponse'
+
+  /admin/attendance/list:
+    get:
+      operationId: listAdminAttendance
+      summary: Paginated attendance list filterable by date, month, employee_id, and status (Admin only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PerPageParam'
+        - name: month
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}$'
+        - name: date
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: employee_id
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paginated attendance rows
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedAttendanceResponse'
+
+  /admin/attendance/review-queue:
+    get:
+      operationId: listAttendanceReviewQueue
+      summary: Paginated PENDING_REVIEW attendance queue for Admin approval/override
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PerPageParam'
+        - name: month
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}$'
+      responses:
+        '200':
+          description: Pending review queue
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedAttendanceResponse'
+
+  /admin/attendance/{id}/review:
+    put:
+      operationId: reviewAttendanceRecord
+      summary: Approve, reject, or set attendance status from review queue with mandatory reason
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttendanceReviewPayload'
+      responses:
+        '200':
+          description: Attendance reviewed and audit logged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttendanceRecord'
+        '409':
+          description: Payroll period locked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /admin/attendance/status:
+    put:
+      operationId: overrideAttendanceStatus
+      summary: Admin override/create attendance status for an employee and date with mandatory reason
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttendanceStatusOverridePayload'
+      responses:
+        '200':
+          description: Attendance status saved and audit logged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttendanceRecord'
+        '409':
+          description: Payroll period locked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /admin/attendance/{id}:
+    delete:
+      operationId: deleteAttendanceRecord
+      summary: Delete an attendance record in an unlocked payroll period (Admin only, audit logged)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Attendance deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericSuccessResponse'
+        '409':
+          description: Payroll period locked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /admin/employees/{id}/approve-device:
+    post:
+      operationId: approveEmployeeDevice
+      summary: Bind or approve an employee mobile device change (Admin only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApproveDevicePayload'
+      responses:
+        '200':
+          description: Device binding approved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericSuccessResponse'
+
+  /payroll/summary:
+    get:
+      operationId: getPayrollSummary
+      summary: Monthly payroll run summary computed server-side in integer paise (Admin only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: month
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}$'
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Payroll summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayrollSummaryResponse'
+
+  /payroll/settings:
+    get:
+      operationId: getPayrollSettings
+      summary: Read payroll calculation rules (Admin only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Payroll rule configuration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayrollRuleVersion'
+    put:
+      operationId: updatePayrollSettings
+      summary: Update payroll calculation rules (Super Admin / Admin, audit logged)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePayrollSettingsPayload'
+      responses:
+        '200':
+          description: Updated payroll settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayrollRuleVersion'
+
+  /employees/{id}/salary-history:
+    get:
+      operationId: listEmployeeSalaryHistory
+      summary: Salary rate history for an employee (Admin or self only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Salary history entries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SalaryHistoryListResponse'
+    post:
+      operationId: createEmployeeSalaryHistory
+      summary: Append effective-dated daily salary rate in paise (Admin only, rejects locked months)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSalaryHistoryPayload'
+      responses:
+        '201':
+          description: Salary history entry created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SalaryHistoryEntry'
+        '409':
+          description: Effective month is locked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /payroll/adjustments:
+    post:
+      operationId: createPayrollAdjustment
+      summary: Add signed payroll adjustment for an employee and unlocked month (Admin only, audit logged)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePayrollAdjustmentPayload'
+      responses:
+        '201':
+          description: Adjustment created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayrollAdjustment'
+        '409':
+          description: Payroll period locked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /payroll/periods/{year_month}/lock:
+    post:
+      operationId: lockPayrollPeriod
+      summary: Lock a payroll month and write immutable payroll_run_lines snapshots (blocked if PENDING_REVIEW exists)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: year_month
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}$'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LockPeriodPayload'
+      responses:
+        '200':
+          description: Payroll period locked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayrollSummaryResponse'
+        '409':
+          description: Period already locked or pending reviews remain
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /payroll/periods/{year_month}/unlock:
+    post:
+      operationId: unlockPayrollPeriod
+      summary: Unlock a locked payroll period (Super Admin ONLY, mandatory reason, audit logged)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: year_month
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UnlockPeriodPayload'
+      responses:
+        '200':
+          description: Payroll period unlocked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericSuccessResponse'
+        '403':
+          description: Requires Super Admin
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /holidays:
+    get:
+      operationId: listHolidays
+      summary: List configured state holidays for a year plus next-year missing holiday alert status
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: year
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 2020
+            maximum: 2100
+        - name: state_code
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Configured holidays
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HolidaysResponse'
+
+  /holidays/import-csv:
+    post:
+      operationId: importHolidaysCsv
+      summary: Import state holidays from CSV (state_code,holiday_date,name) (Admin only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportHolidaysCsvPayload'
+      responses:
+        '200':
+          description: Holidays imported
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportHolidaysCsvResponse'
+
+  /me/sites:
+    get:
+      operationId: listMySites
+      summary: Searchable employee site list across Free / Mine / Locked tabs
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PerPageParam'
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: tab
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [all, free, mine, locked]
+      responses:
+        '200':
+          description: Paginated sites
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedSitesResponse'
+
+  /me/sites/{id}/claim:
+    post:
+      operationId: claimMySite
+      summary: Race-safe self-pick site claim (returns 409 SITE_ALREADY_CLAIMED with claimant name if claimed)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: Site claimed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SiteActionResponse'
+        '409':
+          description: Site already claimed by another engineer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /me/sites/{id}/release:
+    post:
+      operationId: releaseMySite
+      summary: Soft-release a previously claimed site (sets released_at preserving claim history)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Site released
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SiteActionResponse'
+
+  /admin/sites:
+    get:
+      operationId: listAdminSites
+      summary: Paginated/searchable admin site directory
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PerPageParam'
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: operational_status
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: team_id
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: only_free
+          in: query
+          required: false
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Paginated admin sites
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedSitesResponse'
+    post:
+      operationId: createAdminSite
+      summary: Create a branch site (Admin only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSitePayload'
+      responses:
+        '201':
+          description: Site created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SiteSummary'
+
+  /admin/sites/{id}:
+    put:
+      operationId: updateAdminSite
+      summary: Update a branch site (Admin only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSitePayload'
+      responses:
+        '200':
+          description: Site updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SiteSummary'
+    delete:
+      operationId: deleteAdminSite
+      summary: Delete a branch site (Admin only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Site deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericSuccessResponse'
+
+  /admin/sites/bulk-assign:
+    post:
+      operationId: bulkAssignSites
+      summary: Chunked transactional bulk assignment by IDs, branch codes, or filters to an employee or team
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkAssignSitesPayload'
+      responses:
+        '200':
+          description: Bulk assignment summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkAssignSitesResponse'
+
+  /admin/settings/site-picking:
+    get:
+      operationId: getSitePickingSettings
+      summary: Read max_active_sites_per_employee limit (Admin only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Current limit (0 means unlimited)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SitePickingSettingResponse'
+    put:
+      operationId: updateSitePickingSettings
+      summary: Update max_active_sites_per_employee (Admin only, audit logged)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SitePickingSettingPayload'
+      responses:
+        '200':
+          description: Updated limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SitePickingSettingResponse'
+
+  /admin/employees/{id}/site-picking:
+    put:
+      operationId: updateEmployeeSitePicking
+      summary: Update employee designation and can_self_pick_sites flag (Admin only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateEmployeePickingPayload'
+      responses:
+        '200':
+          description: Employee updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmployeeProfile'
+
+  /teams:
+    get:
+      operationId: listTeams
+      summary: List teams with lead, member counts, site counts, and today's attendance (Admin only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Teams list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamsListResponse'
+    post:
+      operationId: createTeam
+      summary: Create a field team (Admin only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTeamPayload'
+      responses:
+        '201':
+          description: Team created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamSummary'
+
+  /teams/{id}:
+    get:
+      operationId: getTeamDetail
+      summary: Full team overview including members, sites, today's attendance, and payroll summary
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: month
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}$'
+      responses:
+        '200':
+          description: Team detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamDetail'
+    put:
+      operationId: updateTeam
+      summary: Update team metadata and lead engineer (Admin only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTeamPayload'
+      responses:
+        '200':
+          description: Team updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamSummary'
+    delete:
+      operationId: deleteTeam
+      summary: Delete a team and unassign member/site pool links (Admin only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Team deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericSuccessResponse'
+
+  /teams/{id}/members:
+    post:
+      operationId: bulkUpdateTeamMembers
+      summary: Bulk add or remove members from a team (Admin only, audit logged)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkTeamMembersPayload'
+      responses:
+        '200':
+          description: Updated team detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamDetail'
+
+  /admin/sites/{id}/geocode:
+    post:
+      operationId: geocodeSite
+      summary: Geocode a single site via cached rate-limited Nominatim with progressive query simplification (Admin only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Geocode result (location_status remains UNVERIFIED for admin verification)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeocodeSiteResponse'
+
+  /admin/sites/geocode-queue:
+    post:
+      operationId: queueSitesGeocode
+      summary: Enqueue sites for background Nominatim geocoding (<= 1 req/s cron) (Admin only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QueueGeocodePayload'
+      responses:
+        '200':
+          description: Queue summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QueueGeocodeResponse'
+
+  /admin/sites/{id}/location-suggestion:
+    get:
+      operationId: getSiteLocationSuggestion
+      summary: Suggest first valid employee check-in coordinates for admin verification confirmation
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: First check-in location suggestion
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SiteLocationSuggestion'
+
+  /admin/sites/{id}/verify-location:
+    put:
+      operationId: verifySiteLocation
+      summary: Verify site pin location (dragged coordinates or first check-in confirmation) (Admin only, audit logged)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifySiteLocationPayload'
+      responses:
+        '200':
+          description: Verified site summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SiteSummary'
+
+  /admin/sites/bulk-verify-location:
+    post:
+      operationId: bulkVerifySiteLocations
+      summary: Bulk verify sites that already have valid coordinates (Admin only, audit logged)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkVerifySitesPayload'
+      responses:
+        '200':
+          description: Bulk verification result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkVerifySitesResponse'
+
+  /me/location/batch:
+    post:
+      operationId: submitLocationBatch
+      summary: Ingest up to 50 GPS points during an OPEN attendance shift (idempotent per client_uuid, drops >100m accuracy)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocationBatchPayload'
+      responses:
+        '200':
+          description: Batch ingestion result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocationBatchResponse'
+
+  /admin/locations/live:
+    get:
+      operationId: getLiveLocations
+      summary: Read employee last locations from employee_last_location with ETag and filters (Admin only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: team_id
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [ALL, LIVE, STALE, OPEN]
+      responses:
+        '200':
+          description: Live employee locations
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveLocationsResponse'
+
+  /admin/employees/{id}/trail:
+    get:
+      operationId: getEmployeeLocationTrail
+      summary: Return Ramer-Douglas-Peucker simplified GPS trail (epsilon ~10m) for date; audit-logs every view (Admin only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: date
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}-\d{2}$'
+      responses:
+        '200':
+          description: Simplified employee movement trail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmployeeTrailResponse'
+
+  /admin/settings/locations:
+    get:
+      operationId: getLocationSettings
+      summary: Read configurable GPS ping retention days and tile configuration status (Admin only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Location retention settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocationSettingsResponse'
+    put:
+      operationId: updateLocationSettings
+      summary: Update configurable GPS ping retention days (Admin only, audit logged)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateLocationSettingsPayload'
+      responses:
+        '200':
+          description: Updated settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocationSettingsResponse'
+
+  /routing/route:
+    get:
+      operationId: getRoute
+      summary: Route between two lat,lng points via ORS/OSRM/Haversine fallback, 24h rounded cache, per-user rate limit
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            description: 'lat,lng'
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: string
+            description: 'lat,lng'
+      responses:
+        '200':
+          description: Route distance, duration, encoded polyline, and fallback status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RouteResponse'
+
+  /admin/dashboard/overview:
+    get:
+      operationId: getAdminDashboardOverview
+      summary: Consolidated single-screen dashboard summary (StatCards, Needs Attention, live attendance stream, locations preview)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Server-computed dashboard overview
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardOverviewResponse'
+
+  /payroll/export:
+    get:
+      operationId: exportPayroll
+      summary: Export monthly payroll table as CSV or XLSX via PhpSpreadsheet (Admin only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: month
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}$'
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [csv, xlsx]
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Downloadable CSV or XLSX payroll workbook
+
+  /employees/{id}/payslip.pdf:
+    get:
+      operationId: downloadPayslipPdf
+      summary: Generate downloadable employee payslip PDF via Dompdf (Admin or self only)
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: month
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}$'
+      responses:
+        '200':
+          description: Downloadable PDF payslip
