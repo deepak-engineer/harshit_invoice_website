@@ -3,15 +3,11 @@ import type {
   Expense,
   ExpenseStatus,
   GenericSuccessResponse,
-  PaginatedExpensesResponse,
 } from '@crons/shared';
-import { v1Api } from '../../../utils/api';
+import { v1Api, fetchAllPaginated } from '../../../utils/api';
 
 export async function fetchMyExpenses(): Promise<Expense[]> {
-  const res = await v1Api.get<PaginatedExpensesResponse>('/me/expenses', {
-    params: { per_page: 50 },
-  });
-  return Array.isArray(res.data?.data) ? res.data.data : [];
+  return fetchAllPaginated<Expense>('/me/expenses');
 }
 
 export async function createMyExpense(
@@ -27,13 +23,9 @@ export async function createMyExpense(
 export async function fetchAllExpenses({
   status = 'ALL',
 }: { status?: ExpenseStatus | 'ALL' } = {}): Promise<Expense[]> {
-  const res = await v1Api.get<PaginatedExpensesResponse>('/expenses', {
-    params: {
-      per_page: 200,
-      status: status && status !== 'ALL' ? status : undefined,
-    },
+  return fetchAllPaginated<Expense>('/expenses', {
+    status: status && status !== 'ALL' ? status : undefined,
   });
-  return Array.isArray(res.data?.data) ? res.data.data : [];
 }
 
 export async function updateExpenseStatus({

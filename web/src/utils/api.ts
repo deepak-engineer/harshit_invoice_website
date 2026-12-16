@@ -135,4 +135,30 @@ export const v1Api: AxiosInstance = attachInterceptors(
   })
 );
 
+/**
+ * Fetch paginated /api/v1 collections in OpenAPI-compliant <=100-item chunks.
+ */
+export async function fetchAllPaginated<T>(
+  path: string,
+  params: Record<string, string | number | boolean | undefined> = {},
+  maxPages = 20
+): Promise<T[]> {
+  const items: T[] = [];
+  for (let page = 1; page <= maxPages; page += 1) {
+    const res = await v1Api.get<{
+      data?: T[];
+      meta?: { page?: number; total_pages?: number };
+    }>(path, {
+      params: { ...params, page, per_page: 100 },
+    });
+    const batch = Array.isArray(res.data?.data) ? res.data.data : [];
+    items.push(...batch);
+    const totalPages = res.data?.meta?.total_pages ?? 1;
+    if (page >= totalPages || batch.length === 0) {
+      break;
+    }
+  }
+  return items;
+}
+
 export default api;

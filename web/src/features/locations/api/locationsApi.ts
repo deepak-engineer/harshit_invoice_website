@@ -3,13 +3,12 @@ import {
   type EmployeeTrailResponse,
   type LatLng,
   type LiveLocationsResponse,
-  type PaginatedSitesResponse,
   type RouteResponse,
   type SiteSummary,
   type TeamSummary,
   type TeamsListResponse,
 } from '@crons/shared';
-import { v1Api } from '../../../utils/api';
+import { v1Api, fetchAllPaginated } from '../../../utils/api';
 
 export interface LiveLocationsQueryArgs {
   teamId?: string;
@@ -54,10 +53,7 @@ export async function fetchLiveLocationsWithEtag({
 }
 
 export async function fetchMapSites(): Promise<SiteSummary[]> {
-  const res = await v1Api.get<PaginatedSitesResponse>('/admin/sites', {
-    params: { per_page: 200 },
-  });
-  return Array.isArray(res.data?.data) ? res.data.data : [];
+  return fetchAllPaginated<SiteSummary>('/admin/sites');
 }
 
 export async function fetchTeamsForLocations(): Promise<TeamSummary[]> {

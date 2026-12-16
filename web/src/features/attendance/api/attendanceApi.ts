@@ -3,9 +3,8 @@ import type {
   AttendanceReviewPayload,
   AttendanceStatusOverridePayload,
   GenericSuccessResponse,
-  PaginatedAttendanceResponse,
 } from '@crons/shared';
-import { v1Api } from '../../../utils/api';
+import { v1Api, fetchAllPaginated } from '../../../utils/api';
 
 export interface AttendanceListParams {
   month?: string;
@@ -14,10 +13,9 @@ export interface AttendanceListParams {
 }
 
 export async function fetchAttendanceReviewQueue(month?: string): Promise<AttendanceRecord[]> {
-  const res = await v1Api.get<PaginatedAttendanceResponse>('/admin/attendance/review-queue', {
-    params: { month: month || undefined, per_page: 100 },
+  return fetchAllPaginated<AttendanceRecord>('/admin/attendance/review-queue', {
+    month: month || undefined,
   });
-  return Array.isArray(res.data?.data) ? res.data.data : [];
 }
 
 export async function fetchAttendanceList({
@@ -25,15 +23,11 @@ export async function fetchAttendanceList({
   date,
   status,
 }: AttendanceListParams): Promise<AttendanceRecord[]> {
-  const res = await v1Api.get<PaginatedAttendanceResponse>('/admin/attendance/list', {
-    params: {
-      month: date ? undefined : month,
-      date: date || undefined,
-      status: status && status !== 'ALL' ? status : undefined,
-      per_page: 100,
-    },
+  return fetchAllPaginated<AttendanceRecord>('/admin/attendance/list', {
+    month: date ? undefined : month,
+    date: date || undefined,
+    status: status && status !== 'ALL' ? status : undefined,
   });
-  return Array.isArray(res.data?.data) ? res.data.data : [];
 }
 
 export async function reviewAttendanceRecord(
@@ -51,7 +45,7 @@ export async function overrideAttendanceStatus(
   payload: AttendanceStatusOverridePayload,
 ): Promise<{ success: boolean; attendance?: AttendanceRecord }> {
   const res = await v1Api.put<{ success: boolean; attendance?: AttendanceRecord }>(
-    '/admin/attendance/override',
+    '/admin/attendance/status',
     payload,
   );
   return res.data;

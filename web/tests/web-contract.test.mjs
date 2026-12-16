@@ -71,3 +71,17 @@ test('Phase 5 guardrails: no image uploads, webcam, or login decorations inside 
   const layoutText = fs.readFileSync(path.join(srcRoot, 'components', 'Layout.tsx'), 'utf8');
   assert.equal(forbiddenAppShell.test(layoutText), false, 'Forbidden decoration in Layout.tsx');
 });
+
+test('Regression guards: MapView configures maxZoom and web/src never sends per_page > 100 or stale /admin/attendance/override', () => {
+  const mapViewText = fs.readFileSync(path.join(srcRoot, 'components', 'ui', 'MapView.tsx'), 'utf8');
+  assert.match(mapViewText, /L\.map\([\s\S]*maxZoom:\s*\d+/);
+
+  for (const file of collectFiles(srcRoot)) {
+    const text = fs.readFileSync(file, 'utf8');
+    for (const match of text.matchAll(/per_page\s*:\s*(\d+)/g)) {
+      const value = Number(match[1]);
+      assert.ok(value >= 1 && value <= 100, `per_page=${value} exceeds OpenAPI max 100 in ${path.relative(webRoot, file)}`);
+    }
+    assert.equal(text.includes('/admin/attendance/override'), false, `Stale attendance override route in ${path.relative(webRoot, file)}`);
+  }
+});

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Edit2, MapPin, Trash2, Upload, UserCheck, CheckCircle2, Compass } from 'lucide-react';
-import type { PaginatedSitesResponse, SiteSummary, TeamSummary } from '@crons/shared';
+import type { SiteSummary, TeamSummary } from '@crons/shared';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Selector } from '@astryxdesign/core/Selector';
@@ -19,7 +19,7 @@ import {
   ErrorState,
 } from '../../components/ui/AstryxUI';
 import type { DataTableColumn } from '../../components/ui/DataTable';
-import api, { extractApiError, v1Api } from '../../utils/api';
+import api, { extractApiError, fetchAllPaginated, v1Api } from '../../utils/api';
 import { INDIAN_STATES } from '../../utils/indianStates';
 import { bulkVerifySitePins } from '../../features/sites/api/sitesApi';
 import { VerifyLocationModal } from '../../features/sites/components/VerifyLocationModal';
@@ -65,14 +65,11 @@ const SiteManagement: React.FC = () => {
   const metaQuery = useQuery<SitesAdminMetaData>({
     queryKey: ['sitesAdminMeta', search, stateFilter, onlyFree],
     queryFn: async () => {
-      const [sitesRes, empRes, teamRes, capRes] = await Promise.all([
-        v1Api.get<PaginatedSitesResponse>('/admin/sites', {
-          params: {
-            per_page: 200,
-            search: search || undefined,
-            state: stateFilter || undefined,
-            only_free: onlyFree ? 'true' : undefined,
-          },
+      const [sitesList, empRes, teamRes, capRes] = await Promise.all([
+        fetchAllPaginated<SiteSummary>('/admin/sites', {
+          search: search || undefined,
+          state: stateFilter || undefined,
+          only_free: onlyFree ? 'true' : undefined,
         }),
         api.get<SiteBulkAssignEmployeeOption[]>('/admin/employees'),
         v1Api.get<{ data?: TeamSummary[] }>('/teams'),
@@ -80,7 +77,7 @@ const SiteManagement: React.FC = () => {
       ]);
       setMaxSitesInput(String(capRes.data?.max_active_sites_per_employee ?? 0));
       return {
-        sites: Array.isArray(sitesRes.data?.data) ? sitesRes.data.data : [],
+        sites: sitesList,
         employees: Array.isArray(empRes.data) ? empRes.data : [],
         teams: Array.isArray(teamRes.data?.data) ? teamRes.data.data : [],
       };

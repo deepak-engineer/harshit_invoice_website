@@ -98,6 +98,8 @@ export const MapView: React.FC<MapViewProps> = ({
     const map = L.map(containerRef.current, {
       center: initialCenterRef.current ?? DEFAULT_INDIA_CENTER,
       zoom: initialCenterRef.current ? initialZoomRef.current : 5,
+      minZoom: 2,
+      maxZoom: 19,
       zoomControl: true,
     });
 
@@ -166,6 +168,7 @@ export const MapView: React.FC<MapViewProps> = ({
       if (site.latitude == null || site.longitude == null) return;
       const lat = Number(site.latitude);
       const lng = Number(site.longitude);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
       bounds.push([lat, lng]);
       const verified = String(site.location_status || 'UNVERIFIED').toUpperCase() === 'VERIFIED';
 
@@ -188,6 +191,7 @@ export const MapView: React.FC<MapViewProps> = ({
       if (emp.lat == null || emp.lng == null) return;
       const lat = Number(emp.lat);
       const lng = Number(emp.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
       bounds.push([lat, lng]);
       const isSelected = emp.employee_id === selectedEmployeeId;
 
@@ -212,39 +216,49 @@ export const MapView: React.FC<MapViewProps> = ({
     });
 
     if (trailPoints.length >= 2) {
-      const coords: [number, number][] = trailPoints.map((p) => [Number(p.lat), Number(p.lng)]);
-      bounds.push(...coords);
-      L.polyline(coords, { color: '#2563EB', weight: 3.5, opacity: 0.85 }).addTo(layerGroup);
+      const coords: [number, number][] = trailPoints
+        .map((p): [number, number] => [Number(p.lat), Number(p.lng)])
+        .filter(([lat, lng]) => Number.isFinite(lat) && Number.isFinite(lng));
+      if (coords.length >= 2) {
+        bounds.push(...coords);
+        L.polyline(coords, { color: '#2563EB', weight: 3.5, opacity: 0.85 }).addTo(layerGroup);
+      }
     }
 
     if (routePoints.length >= 2) {
-      const rCoords: [number, number][] = routePoints.map((p) => [Number(p.lat), Number(p.lng)]);
-      bounds.push(...rCoords);
-      L.polyline(rCoords, { color: '#7C3AED', weight: 4, dashArray: '8 6', opacity: 0.9 }).addTo(layerGroup);
+      const rCoords: [number, number][] = routePoints
+        .map((p): [number, number] => [Number(p.lat), Number(p.lng)])
+        .filter(([lat, lng]) => Number.isFinite(lat) && Number.isFinite(lng));
+      if (rCoords.length >= 2) {
+        bounds.push(...rCoords);
+        L.polyline(rCoords, { color: '#7C3AED', weight: 4, dashArray: '8 6', opacity: 0.9 }).addTo(layerGroup);
+      }
     }
 
     if (draggablePin && draggablePin.lat != null && draggablePin.lng != null) {
       const pLat = Number(draggablePin.lat);
       const pLng = Number(draggablePin.lng);
-      bounds.push([pLat, pLng]);
+      if (Number.isFinite(pLat) && Number.isFinite(pLng)) {
+        bounds.push([pLat, pLng]);
 
-      L.circle([pLat, pLng], {
-        radius: Number(draggablePin.radius || 150),
-        color: '#3E0F8D',
-        fillColor: '#9564DD',
-        fillOpacity: 0.16,
-        weight: 2,
-      }).addTo(layerGroup);
+        L.circle([pLat, pLng], {
+          radius: Number(draggablePin.radius || 150),
+          color: '#3E0F8D',
+          fillColor: '#9564DD',
+          fillOpacity: 0.16,
+          weight: 2,
+        }).addTo(layerGroup);
 
-      const pin = L.marker([pLat, pLng], { draggable: true }).addTo(layerGroup);
-      pin.on('dragend', () => {
-        const pos = pin.getLatLng();
-        onPinDragEndRef.current?.({ lat: Number(pos.lat.toFixed(6)), lng: Number(pos.lng.toFixed(6)) });
-      });
-      pinRef.current = pin;
+        const pin = L.marker([pLat, pLng], { draggable: true }).addTo(layerGroup);
+        pin.on('dragend', () => {
+          const pos = pin.getLatLng();
+          onPinDragEndRef.current?.({ lat: Number(pos.lat.toFixed(6)), lng: Number(pos.lng.toFixed(6)) });
+        });
+        pinRef.current = pin;
+      }
     }
 
-    if (center && center.length === 2) {
+    if (center && center.length === 2 && Number.isFinite(center[0]) && Number.isFinite(center[1])) {
       map.setView(center, zoom);
     } else if (bounds.length > 0 && !selectedEmployeeId) {
       map.fitBounds(bounds, { padding: [32, 32], maxZoom: 15 });
