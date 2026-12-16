@@ -7,9 +7,10 @@ const sharedRoot = path.resolve(monorepoRoot, 'packages/shared');
 
 const config = getDefaultConfig(projectRoot);
 
-config.watchFolders = [sharedRoot];
+config.watchFolders = [sharedRoot, path.resolve(monorepoRoot, 'node_modules')];
 config.resolver.nodeModulesPaths = [
   path.resolve(projectRoot, 'node_modules'),
+  path.resolve(monorepoRoot, 'node_modules'),
   path.resolve(sharedRoot, 'node_modules'),
 ];
 config.resolver.extraNodeModules = {

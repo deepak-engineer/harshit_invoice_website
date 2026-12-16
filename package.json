@@ -1,0 +1,21 @@
+{
+  "name": "crons-invoice-monorepo",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": [
+    "web",
+    "app",
+    "packages/*"
+  ],
+  "scripts": {
+    "generate": "npm --workspace=@crons/shared run generate",
+    "typecheck": "npm run --workspaces --if-present typecheck",
+    "lint": "npm run --workspaces --if-present lint",
+    "test": "npm --workspace=@crons/shared run test",
+    "build:web": "npm --workspace=web run build"
+  },
+  "overrides": {
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  }
+}
