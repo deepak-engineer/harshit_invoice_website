@@ -13,10 +13,18 @@ foreach ([
     }
 }
 
-// Resolve App\* domain root (repo: ../../src/, Hostinger: ../../../backend/src/)
-$cronsSrcRoot = is_dir(__DIR__ . '/../../src')
-    ? __DIR__ . '/../../src'
-    : __DIR__ . '/../../../backend/src';
+// Resolve App\* domain root (chrooted invoice_backend/src, repo ../../src, outside-webroot backend/src)
+$cronsSrcRoot = __DIR__ . '/../../src';
+foreach ([
+    __DIR__ . '/../src',
+    __DIR__ . '/../../src',
+    __DIR__ . '/../../../backend/src',
+] as $cronsCandidateSrcRoot) {
+    if (is_dir($cronsCandidateSrcRoot)) {
+        $cronsSrcRoot = $cronsCandidateSrcRoot;
+        break;
+    }
+}
 
 spl_autoload_register(static function (string $class) use ($cronsSrcRoot): void {
     $prefix = 'App\\';

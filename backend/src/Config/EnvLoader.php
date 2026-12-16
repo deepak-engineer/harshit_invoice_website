@@ -24,22 +24,27 @@ final class EnvLoader
             $defaultCandidates[] = $envFileOverride;
         }
 
+        $packageRoot = dirname(__DIR__, 2);
         $repoRoot = dirname(__DIR__, 3);
         $aboveWebroot = dirname($repoRoot);
 
         // Priority 1: outside webroot / project root parent (Hostinger home / sibling config)
         $defaultCandidates[] = $aboveWebroot . DIRECTORY_SEPARATOR . 'crons_invoice.env';
         $defaultCandidates[] = $aboveWebroot . DIRECTORY_SEPARATOR . '.env';
-        $defaultCandidates[] = $repoRoot . DIRECTORY_SEPARATOR . 'crons_invoice.env';
-        $defaultCandidates[] = $repoRoot . DIRECTORY_SEPARATOR . '.env';
+        if (basename($repoRoot) !== 'public_html') {
+            $defaultCandidates[] = $repoRoot . DIRECTORY_SEPARATOR . 'crons_invoice.env';
+            $defaultCandidates[] = $repoRoot . DIRECTORY_SEPARATOR . '.env';
+        }
 
-        // Priority 2: backend/.env (deny-all protected outside web public root)
+        // Priority 2: backend package root (backend/.env or chrooted invoice_backend/.env)
+        $defaultCandidates[] = $packageRoot . DIRECTORY_SEPARATOR . '.env';
         $defaultCandidates[] = $repoRoot . DIRECTORY_SEPARATOR . 'backend' . DIRECTORY_SEPARATOR . '.env';
 
         // Priority 3: webroot fallbacks (protected by public/.htaccess; only when outside-webroot is unavailable)
         $defaultCandidates[] = $repoRoot . DIRECTORY_SEPARATOR . 'backend' . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . '.env';
         $defaultCandidates[] = $repoRoot . DIRECTORY_SEPARATOR . 'backend' . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . 'api' . DIRECTORY_SEPARATOR . '.env';
         $defaultCandidates[] = $repoRoot . DIRECTORY_SEPARATOR . 'public_html' . DIRECTORY_SEPARATOR . 'invoice_backend' . DIRECTORY_SEPARATOR . '.env';
+        $defaultCandidates[] = $repoRoot . DIRECTORY_SEPARATOR . 'invoice_backend' . DIRECTORY_SEPARATOR . '.env';
 
         foreach ($candidates ?? $defaultCandidates as $path) {
             if (self::parseFile($path)) {
