@@ -5,11 +5,38 @@ import { Selector } from '@astryxdesign/core/Selector';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Banner } from '@astryxdesign/core/Banner';
+import type {
+  BulkAssignMode,
+  BulkAssignSitesPayload,
+  BulkAssignSitesResponse,
+  BulkAssignTargetType,
+  TeamSummary,
+} from '@crons/shared';
 import toast from 'react-hot-toast';
 import { AppModal } from '../../../components/ui/AstryxUI';
+import { extractApiError } from '../../../utils/api';
 import { bulkAssignSites } from '../api/sitesApi';
 
-export const SiteBulkAssignModal = ({
+type SourceMode = 'selected' | 'codes' | 'filter';
+
+export interface SiteBulkAssignEmployeeOption {
+  id: number;
+  name: string;
+  emp_id: string;
+}
+
+export interface SiteBulkAssignModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  selectedIds?: number[];
+  employees?: SiteBulkAssignEmployeeOption[];
+  teams?: TeamSummary[];
+  selectedState?: string;
+  debouncedSearch?: string;
+  onAssigned: () => void;
+}
+
+export const SiteBulkAssignModal: React.FC<SiteBulkAssignModalProps> = ({
   isOpen,
   onClose,
   selectedIds = [],
@@ -19,17 +46,17 @@ export const SiteBulkAssignModal = ({
   debouncedSearch = '',
   onAssigned,
 }) => {
-  const [sourceMode, setSourceMode] = useState(selectedIds.length > 0 ? 'selected' : 'codes');
-  const [pastedCodes, setPastedCodes] = useState('');
-  const [targetType, setTargetType] = useState('employee');
-  const [employeeId, setEmployeeId] = useState('');
-  const [teamId, setTeamId] = useState('');
-  const [mode, setMode] = useState('ASSIGN_IF_FREE');
-  const [onlyFreeFilter, setOnlyFreeFilter] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [result, setResult] = useState(null);
+  const [sourceMode, setSourceMode] = useState<SourceMode>(selectedIds.length > 0 ? 'selected' : 'codes');
+  const [pastedCodes, setPastedCodes] = useState<string>('');
+  const [targetType, setTargetType] = useState<BulkAssignTargetType>('employee');
+  const [employeeId, setEmployeeId] = useState<string>('');
+  const [teamId, setTeamId] = useState<string>('');
+  const [mode, setMode] = useState<BulkAssignMode>('ASSIGN_IF_FREE');
+  const [onlyFreeFilter, setOnlyFreeFilter] = useState<boolean>(false);
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  const [result, setResult] = useState<BulkAssignSitesResponse | null>(null);
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault();
     if (targetType === 'employee' && !employeeId) {
       toast.error('Select a target employee.');
@@ -40,7 +67,7 @@ export const SiteBulkAssignModal = ({
       return;
     }
 
-    const payload = {
+    const payload: BulkAssignSitesPayload = {
       target_type: targetType,
       employee_id: targetType === 'employee' ? Number(employeeId) : null,
       team_id: targetType === 'team' ? Number(teamId) : null,
@@ -76,14 +103,20 @@ export const SiteBulkAssignModal = ({
       toast.success(`Assigned ${res.assigned} site(s).`);
       onAssigned();
     } catch (err) {
-      toast.error(err?.response?.data?.error?.message || 'Bulk assignment failed');
+      toast.error(extractApiError(err, 'Bulk assignment failed'));
     } finally {
       setSubmitting(false);
     }
   };
 
-  const empOptions = [{ value: '', label: '-- Select Employee --' }, ...employees.map((e) => ({ value: String(e.id), label: `${e.name} (${e.emp_id})` }))];
-  const teamOptions = [{ value: '', label: '-- Select Team --' }, ...teams.map((t) => ({ value: String(t.id), label: `${t.name} (${t.member_count})` }))];
+  const empOptions = [
+    { value: '', label: '-- Select Employee --' },
+    ...employees.map((e) => ({ value: String(e.id), label: `${e.name} (${e.emp_id})` })),
+  ];
+  const teamOptions = [
+    { value: '', label: '-- Select Team --' },
+    ...teams.map((t) => ({ value: String(t.id), label: `${t.name} (${t.member_count})` })),
+  ];
 
   return (
     <AppModal
@@ -100,7 +133,14 @@ export const SiteBulkAssignModal = ({
       }
     >
       <form id="site-bulk-assign-form" onSubmit={handleSubmit} className="space-y-4">
-        <SegmentedControl value={sourceMode} onChange={setSourceMode} label="Selection mode" size="sm">
+        <SegmentedControl
+          value={sourceMode}
+          onChange={(v) => {
+            if (v === 'selected' || v === 'codes' || v === 'filter') setSourceMode(v);
+          }}
+          label="Selection mode"
+          size="sm"
+        >
           <SegmentedControlItem value="selected" label={`Checked (${selectedIds.length})`} />
           <SegmentedControlItem value="codes" label="Paste Codes" />
           <SegmentedControlItem value="filter" label="Current Filter" />
@@ -122,14 +162,18 @@ export const SiteBulkAssignModal = ({
             label="Target Type"
             value={targetType}
             options={[{ value: 'employee', label: 'Employee' }, { value: 'team', label: 'Team Pool' }]}
-            onChange={setTargetType}
+            onChange={(v) => {
+              if (v === 'employee' || v === 'team') setTargetType(v);
+            }}
             width="100%"
           />
           <Selector
             label="Mode"
             value={mode}
             options={[{ value: 'ASSIGN_IF_FREE', label: 'ASSIGN_IF_FREE' }, { value: 'REASSIGN', label: 'REASSIGN' }]}
-            onChange={setMode}
+            onChange={(v) => {
+              if (v === 'ASSIGN_IF_FREE' || v === 'REASSIGN') setMode(v);
+            }}
             width="100%"
           />
         </div>

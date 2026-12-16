@@ -3,10 +3,11 @@ import { Button } from '@astryxdesign/core/Button';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { Selector } from '@astryxdesign/core/Selector';
+import type { SiteSummary, TeamSummary } from '@crons/shared';
 import toast from 'react-hot-toast';
 import { AppModal } from '../../../components/ui/AstryxUI';
 import { INDIAN_STATES } from '../../../utils/indianStates';
-import { v1Api } from '../../../utils/api';
+import { extractApiError, v1Api } from '../../../utils/api';
 
 const OP_STATUS_OPTIONS = [
   { value: 'None', label: 'None' },
@@ -14,8 +15,33 @@ const OP_STATUS_OPTIONS = [
   { value: 'Panel Faulty', label: 'Panel Faulty' },
 ];
 
-export const SiteFormModal = ({ isOpen, site, teams = [], onClose, onSaved }) => {
-  const [form, setForm] = useState({
+interface SiteFormState {
+  name: string;
+  code: string;
+  address: string;
+  city: string;
+  state: string;
+  status: string;
+  operational_status: string;
+  team_id: string;
+}
+
+export interface SiteFormModalProps {
+  isOpen: boolean;
+  site?: SiteSummary | null;
+  teams?: TeamSummary[];
+  onClose: () => void;
+  onSaved: () => void;
+}
+
+export const SiteFormModal: React.FC<SiteFormModalProps> = ({
+  isOpen,
+  site,
+  teams = [],
+  onClose,
+  onSaved,
+}) => {
+  const [form, setForm] = useState<SiteFormState>({
     name: '',
     code: '',
     address: '',
@@ -25,7 +51,7 @@ export const SiteFormModal = ({ isOpen, site, teams = [], onClose, onSaved }) =>
     operational_status: 'N/A',
     team_id: '',
   });
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState<boolean>(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -41,7 +67,7 @@ export const SiteFormModal = ({ isOpen, site, teams = [], onClose, onSaved }) =>
     });
   }, [isOpen, site]);
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault();
     setSaving(true);
     const payload = {
@@ -70,14 +96,20 @@ export const SiteFormModal = ({ isOpen, site, teams = [], onClose, onSaved }) =>
       onSaved();
       onClose();
     } catch (err) {
-      toast.error(err?.response?.data?.error?.message || 'Save site failed');
+      toast.error(extractApiError(err, 'Save site failed'));
     } finally {
       setSaving(false);
     }
   };
 
-  const stateOpts = [{ value: '', label: 'Select State' }, ...INDIAN_STATES.map((s) => ({ value: s, label: s }))];
-  const teamOpts = [{ value: '', label: 'Open Pool (Any Engineer)' }, ...teams.map((t) => ({ value: String(t.id), label: `${t.name} (${t.member_count})` }))];
+  const stateOpts = [
+    { value: '', label: 'Select State' },
+    ...INDIAN_STATES.map((s) => ({ value: s, label: s })),
+  ];
+  const teamOpts = [
+    { value: '', label: 'Open Pool (Any Engineer)' },
+    ...teams.map((t) => ({ value: String(t.id), label: `${t.name} (${t.member_count})` })),
+  ];
 
   return (
     <AppModal

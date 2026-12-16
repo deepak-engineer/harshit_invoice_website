@@ -2,24 +2,36 @@ import React, { useEffect, useState } from 'react';
 import { Compass, CheckCircle2, Sparkles } from 'lucide-react';
 import { Button } from '@astryxdesign/core/Button';
 import { Banner } from '@astryxdesign/core/Banner';
+import type { SiteLocationSuggestion, SiteSummary } from '@crons/shared';
 import toast from 'react-hot-toast';
 import { AppModal, StatusBadge } from '../../../components/ui/AstryxUI';
 import { MapView } from '../../../components/ui/MapView';
 import { useAppConfig } from '../../../hooks/useAppConfig';
+import { extractApiError } from '../../../utils/api';
 import {
   geocodeSingleSite,
   fetchSiteLocationSuggestion,
   verifySitePinLocation,
 } from '../api/sitesApi';
 
-export const VerifyLocationModal = ({ site, onClose, onVerified }) => {
+export interface VerifyLocationModalProps {
+  site: SiteSummary | null;
+  onClose: () => void;
+  onVerified: (shouldClose: boolean) => void;
+}
+
+export const VerifyLocationModal: React.FC<VerifyLocationModalProps> = ({
+  site,
+  onClose,
+  onVerified,
+}) => {
   const appConfig = useAppConfig();
-  const [lat, setLat] = useState('');
-  const [lng, setLng] = useState('');
-  const [radius, setRadius] = useState('150');
-  const [suggestion, setSuggestion] = useState(null);
-  const [geocoding, setGeocoding] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [lat, setLat] = useState<string>('');
+  const [lng, setLng] = useState<string>('');
+  const [radius, setRadius] = useState<string>('150');
+  const [suggestion, setSuggestion] = useState<SiteLocationSuggestion | null>(null);
+  const [geocoding, setGeocoding] = useState<boolean>(false);
+  const [saving, setSaving] = useState<boolean>(false);
 
   useEffect(() => {
     if (!site) return;
@@ -30,26 +42,28 @@ export const VerifyLocationModal = ({ site, onClose, onVerified }) => {
     fetchSiteLocationSuggestion(site.id).then(setSuggestion).catch(() => setSuggestion(null));
   }, [site]);
 
-  const handleGeocode = async () => {
+  const handleGeocode = async (): Promise<void> => {
+    if (!site) return;
     setGeocoding(true);
     try {
       const res = await geocodeSingleSite(site.id);
       if (res.found && res.site) {
-        setLat(String(res.site.latitude));
-        setLng(String(res.site.longitude));
-        toast.success(`Nominatim matched "${res.query_used}" (confidence ${Math.round(res.confidence * 100)}%). Review pin and click Verify.`);
+        setLat(String(res.site.latitude ?? ''));
+        setLng(String(res.site.longitude ?? ''));
+        toast.success(`Nominatim matched "${res.query_used ?? ''}" (confidence ${Math.round(res.confidence * 100)}%). Review pin and click Verify.`);
       } else {
         toast.error('Nominatim could not match this address. Drag pin or enter coordinates.');
       }
       onVerified(false);
     } catch (err) {
-      toast.error(err?.response?.data?.error?.message || 'Geocode lookup failed');
+      toast.error(extractApiError(err, 'Geocode lookup failed'));
     } finally {
       setGeocoding(false);
     }
   };
 
-  const handleConfirmPin = async () => {
+  const handleConfirmPin = async (): Promise<void> => {
+    if (!site) return;
     const parsedLat = Number(lat);
     const parsedLng = Number(lng);
     if (!Number.isFinite(parsedLat) || !Number.isFinite(parsedLng) || lat === '' || lng === '') {
@@ -66,12 +80,13 @@ export const VerifyLocationModal = ({ site, onClose, onVerified }) => {
       toast.success('Site location verified.');
       onVerified(true);
     } catch (err) {
-      toast.error(err?.response?.data?.error?.message || 'Verification failed');
+      toast.error(extractApiError(err, 'Verification failed'));
       setSaving(false);
     }
   };
 
-  const handleConfirmFirstCheckin = async () => {
+  const handleConfirmFirstCheckin = async (): Promise<void> => {
+    if (!site) return;
     setSaving(true);
     try {
       await verifySitePinLocation(site.id, {
@@ -81,13 +96,13 @@ export const VerifyLocationModal = ({ site, onClose, onVerified }) => {
       toast.success('Site verified from first employee check-in.');
       onVerified(true);
     } catch (err) {
-      toast.error(err?.response?.data?.error?.message || 'Confirmation failed');
+      toast.error(extractApiError(err, 'Confirmation failed'));
       setSaving(false);
     }
   };
 
   const hasCoords = lat !== '' && lng !== '' && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng));
-  const pinCenter = hasCoords ? [Number(lat), Number(lng)] : [22.9734, 78.6569];
+  const pinCenter: [number, number] = hasCoords ? [Number(lat), Number(lng)] : [22.9734, 78.6569];
 
   return (
     <AppModal
@@ -116,10 +131,10 @@ export const VerifyLocationModal = ({ site, onClose, onVerified }) => {
           )}
         </div>
 
-        {suggestion?.has_suggestion && (
+        {suggestion?.has_suggestion && suggestion.lat != null && suggestion.lng != null && (
           <Banner
             status="info"
-            title={`First check-in recorded by ${suggestion.employee_name}`}
+            title={`First check-in recorded by ${suggestion.employee_name ?? 'Employee'}`}
             description={`${suggestion.lat.toFixed(5)}, ${suggestion.lng.toFixed(5)} (±${Math.round(Number(suggestion.accuracy_m || 0))}m)`}
             endContent={
               <Button size="sm" variant="primary" icon={<Sparkles className="w-3.5 h-3.5" aria-hidden="true" />} label="Use First Check-in" isLoading={saving} onClick={handleConfirmFirstCheckin} />

@@ -9,12 +9,26 @@ const UnlockSchema = z.object({
   reason: z.string().trim().min(3, 'Mandatory audit reason (min 3 characters)').max(500),
 });
 
-export const UnlockPeriodModal = ({ isOpen, yearMonth, onClose, onConfirm }) => {
+type UnlockValues = z.infer<typeof UnlockSchema>;
+
+export interface UnlockPeriodModalProps {
+  isOpen: boolean;
+  yearMonth: string;
+  onClose: () => void;
+  onConfirm: (reason: string) => void | Promise<void>;
+}
+
+export const UnlockPeriodModal: React.FC<UnlockPeriodModalProps> = ({
+  isOpen,
+  yearMonth,
+  onClose,
+  onConfirm,
+}) => {
   const {
     register,
     handleSubmit,
     formState: { errors, isSubmitting },
-  } = useForm({
+  } = useForm<UnlockValues>({
     resolver: zodResolver(UnlockSchema),
     defaultValues: { reason: '' },
   });
@@ -26,7 +40,7 @@ export const UnlockPeriodModal = ({ isOpen, yearMonth, onClose, onConfirm }) => 
       title={`Unlock Payroll ${yearMonth}`}
       subtitle="Super Admin audit-logged override removing immutable run snapshot"
       width={440}
-      purpose="confirm"
+      purpose="form"
       footer={
         <div className="flex justify-end gap-2.5 w-full">
           <Button variant="secondary" label="Cancel" onClick={onClose} />

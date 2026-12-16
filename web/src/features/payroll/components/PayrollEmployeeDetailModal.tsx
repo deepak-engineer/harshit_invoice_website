@@ -2,14 +2,29 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Download } from 'lucide-react';
 import { Button } from '@astryxdesign/core/Button';
-import { formatINR } from '@crons/shared';
+import { formatINR, type PayrollSummaryEmployee } from '@crons/shared';
 import { AppModal, StatusBadge, LoadingView, ErrorState } from '../../../components/ui/AstryxUI';
 import { fetchEmployeeSalaryDetail } from '../api/payrollApi';
 
-export const PayrollEmployeeDetailModal = ({ employee, yearMonth, onClose, onDownloadPdf }) => {
+export interface PayrollEmployeeDetailModalProps {
+  employee: PayrollSummaryEmployee | null;
+  yearMonth: string;
+  onClose: () => void;
+  onDownloadPdf: (employee: PayrollSummaryEmployee) => void;
+}
+
+export const PayrollEmployeeDetailModal: React.FC<PayrollEmployeeDetailModalProps> = ({
+  employee,
+  yearMonth,
+  onClose,
+  onDownloadPdf,
+}) => {
   const detailQuery = useQuery({
     queryKey: ['employeeSalaryDetail', employee?.employee_id, yearMonth],
-    queryFn: () => fetchEmployeeSalaryDetail(employee.employee_id, yearMonth),
+    queryFn: () => {
+      if (!employee) throw new Error('Employee not selected');
+      return fetchEmployeeSalaryDetail(employee.employee_id, yearMonth);
+    },
     enabled: Boolean(employee?.employee_id),
   });
 
@@ -22,7 +37,7 @@ export const PayrollEmployeeDetailModal = ({ employee, yearMonth, onClose, onDow
       title={employee ? `${employee.employee_name} — ${yearMonth}` : 'Payroll Breakdown'}
       subtitle={employee ? `Emp ID: ${employee.emp_id} • Per-day server payroll breakdown` : ''}
       width={780}
-      purpose="informational"
+      purpose="info"
       footer={
         <div className="flex justify-between items-center w-full gap-2">
           <Button
@@ -42,7 +57,7 @@ export const PayrollEmployeeDetailModal = ({ employee, yearMonth, onClose, onDow
       ) : detailQuery.isError ? (
         <ErrorState
           title="Unable to load employee payslip detail"
-          message={detailQuery.error?.message}
+          message={detailQuery.error instanceof Error ? detailQuery.error.message : undefined}
           onRetry={() => detailQuery.refetch()}
         />
       ) : data ? (
@@ -50,22 +65,22 @@ export const PayrollEmployeeDetailModal = ({ employee, yearMonth, onClose, onDow
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
             <div className="rounded-xl border border-zinc-200/80 dark:border-white/10 p-3">
               <div className="font-mono text-[10px] uppercase text-zinc-500">Gross Salary</div>
-              <div className="font-mono font-bold text-sm mt-0.5">{formatINR(data.gross_salary_paise)}</div>
+              <div className="font-mono font-bold text-sm mt-0.5">{formatINR(data.gross_salary_paise ?? 0)}</div>
             </div>
             <div className="rounded-xl border border-zinc-200/80 dark:border-white/10 p-3">
               <div className="font-mono text-[10px] uppercase text-zinc-500">Adjustments</div>
-              <div className="font-mono font-bold text-sm mt-0.5">{formatINR(data.adjustments_paise)}</div>
+              <div className="font-mono font-bold text-sm mt-0.5">{formatINR(data.adjustments_paise ?? 0)}</div>
             </div>
             <div className="rounded-xl border border-zinc-200/80 dark:border-white/10 p-3">
               <div className="font-mono text-[10px] uppercase text-zinc-500">Net Payable</div>
               <div className="font-mono font-bold text-sm text-[#3E0F8D] dark:text-[#E4DA72] mt-0.5">
-                {formatINR(data.net_salary_paise)}
+                {formatINR(data.net_salary_paise ?? 0)}
               </div>
             </div>
             <div className="rounded-xl border border-zinc-200/80 dark:border-white/10 p-3">
               <div className="font-mono text-[10px] uppercase text-zinc-500">Reimbursements</div>
               <div className="font-mono font-bold text-sm text-emerald-700 dark:text-emerald-400 mt-0.5">
-                {formatINR(data.approved_reimbursements_paise)}
+                {formatINR(data.approved_reimbursements_paise ?? 0)}
               </div>
             </div>
           </div>
@@ -89,7 +104,7 @@ export const PayrollEmployeeDetailModal = ({ employee, yearMonth, onClose, onDow
                       <StatusBadge status={d.reason_code} label={d.reason_code} />
                     </td>
                     <td className="px-3 py-2 text-zinc-600 dark:text-zinc-300">{d.holiday_name || '—'}</td>
-                    <td className="px-3 py-2 font-mono text-right">{formatINR(d.daily_paise ?? 0)}</td>
+                    <td className="px-3 py-2 font-mono text-right">{formatINR(d.effective_daily_paise ?? 0)}</td>
                     <td className="px-3 py-2 font-mono font-semibold text-right">{formatINR(d.earned_paise ?? 0)}</td>
                   </tr>
                 ))}

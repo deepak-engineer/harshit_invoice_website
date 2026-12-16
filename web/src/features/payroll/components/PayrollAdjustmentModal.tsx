@@ -3,9 +3,14 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Button } from '@astryxdesign/core/Button';
-import { CreatePayrollAdjustmentSchema, paiseFromRupeesString } from '@crons/shared';
+import {
+  CreatePayrollAdjustmentSchema,
+  paiseFromRupeesString,
+  type PayrollSummaryEmployee,
+} from '@crons/shared';
 import toast from 'react-hot-toast';
 import { AppModal } from '../../../components/ui/AstryxUI';
+import { extractApiError } from '../../../utils/api';
 import { createPayrollAdjustment } from '../api/payrollApi';
 
 const AdjustmentFormSchema = z.object({
@@ -16,13 +21,27 @@ const AdjustmentFormSchema = z.object({
   reason: z.string().trim().min(3, 'Mandatory audit reason must be at least 3 characters').max(500),
 });
 
-export const PayrollAdjustmentModal = ({ employee, yearMonth, onClose, onSaved }) => {
+type AdjustmentFormValues = z.infer<typeof AdjustmentFormSchema>;
+
+export interface PayrollAdjustmentModalProps {
+  employee: PayrollSummaryEmployee | null;
+  yearMonth: string;
+  onClose: () => void;
+  onSaved: () => void;
+}
+
+export const PayrollAdjustmentModal: React.FC<PayrollAdjustmentModalProps> = ({
+  employee,
+  yearMonth,
+  onClose,
+  onSaved,
+}) => {
   const {
     register,
     handleSubmit,
     reset,
     formState: { errors, isSubmitting },
-  } = useForm({
+  } = useForm<AdjustmentFormValues>({
     resolver: zodResolver(AdjustmentFormSchema),
     defaultValues: { amount_rupees: '', reason: '' },
   });
@@ -31,7 +50,8 @@ export const PayrollAdjustmentModal = ({ employee, yearMonth, onClose, onSaved }
     reset({ amount_rupees: '', reason: '' });
   }, [employee, reset]);
 
-  const onSubmit = async (values) => {
+  const onSubmit = async (values: AdjustmentFormValues): Promise<void> => {
+    if (!employee) return;
     const amountPaise = paiseFromRupeesString(values.amount_rupees);
     const parsed = CreatePayrollAdjustmentSchema.safeParse({
       employee_id: employee.employee_id,
@@ -40,7 +60,7 @@ export const PayrollAdjustmentModal = ({ employee, yearMonth, onClose, onSaved }
       reason: values.reason,
     });
     if (!parsed.success) {
-      toast.error(parsed.error.errors[0]?.message || 'Validation failed');
+      toast.error(parsed.error.issues[0]?.message || 'Validation failed');
       return;
     }
     try {
@@ -49,11 +69,13 @@ export const PayrollAdjustmentModal = ({ employee, yearMonth, onClose, onSaved }
       onSaved();
       onClose();
     } catch (err) {
-      toast.error(err?.response?.data?.error?.message || 'Adjustment failed');
+      toast.error(extractApiError(err, 'Adjustment failed'));
     }
   };
 
-  const errorList = Object.values(errors);
+  const errorList = Object.values(errors).filter(
+    (item): item is NonNullable<typeof item> => Boolean(item?.message),
+  );
 
   return (
     <AppModal

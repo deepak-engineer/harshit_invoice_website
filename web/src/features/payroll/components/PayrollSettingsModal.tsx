@@ -4,32 +4,58 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Button } from '@astryxdesign/core/Button';
 import { Switch } from '@astryxdesign/core/Switch';
-import { UpdatePayrollSettingsSchema, paiseFromRupeesString } from '@crons/shared';
+import {
+  UpdatePayrollSettingsSchema,
+  paiseFromRupeesString,
+  type PayrollRuleVersion,
+} from '@crons/shared';
 import toast from 'react-hot-toast';
 import { AppModal } from '../../../components/ui/AstryxUI';
+import { extractApiError } from '../../../utils/api';
 import { updatePayrollSettings } from '../api/payrollApi';
 
 const SettingsFormSchema = z.object({
   half_day_rule: z.enum(['FLAT_PAISE', 'FACTOR_BP']),
   half_day_flat_rupees: z.string().trim().regex(/^\d+(?:\.\d{1,2})?$/, 'Enter valid positive INR amount'),
-  half_day_factor_bp: z.coerce.number().int().min(0).max(10000),
+  half_day_factor_bp: z
+    .string()
+    .trim()
+    .regex(/^\d+$/, 'Enter an integer between 0 and 10000')
+    .refine((v) => {
+      const n = Number(v);
+      return Number.isInteger(n) && n >= 0 && n <= 10000;
+    }, 'Factor must be between 0 and 10000'),
   weekly_off_paid: z.boolean(),
   holiday_paid: z.boolean(),
 });
 
-export const PayrollSettingsModal = ({ isOpen, settings, onClose, onSaved }) => {
+type SettingsFormValues = z.infer<typeof SettingsFormSchema>;
+
+export interface PayrollSettingsModalProps {
+  isOpen: boolean;
+  settings?: PayrollRuleVersion | null;
+  onClose: () => void;
+  onSaved: () => void;
+}
+
+export const PayrollSettingsModal: React.FC<PayrollSettingsModalProps> = ({
+  isOpen,
+  settings,
+  onClose,
+  onSaved,
+}) => {
   const {
     register,
     control,
     handleSubmit,
     reset,
     formState: { errors, isSubmitting },
-  } = useForm({
+  } = useForm<SettingsFormValues>({
     resolver: zodResolver(SettingsFormSchema),
     defaultValues: {
       half_day_rule: 'FLAT_PAISE',
       half_day_flat_rupees: '300.00',
-      half_day_factor_bp: 5000,
+      half_day_factor_bp: '5000',
       weekly_off_paid: false,
       holiday_paid: true,
     },
@@ -39,15 +65,15 @@ export const PayrollSettingsModal = ({ isOpen, settings, onClose, onSaved }) => 
     if (isOpen && settings) {
       reset({
         half_day_rule: settings.half_day_rule || 'FLAT_PAISE',
-        half_day_flat_rupees: ((Number(settings.half_day_flat_paise ?? 30000)) / 100).toFixed(2),
-        half_day_factor_bp: Number(settings.half_day_factor_bp ?? 5000),
+        half_day_flat_rupees: (Number(settings.half_day_flat_paise ?? 30000) / 100).toFixed(2),
+        half_day_factor_bp: String(Number(settings.half_day_factor_bp ?? 5000)),
         weekly_off_paid: Boolean(settings.weekly_off_paid),
         holiday_paid: Boolean(settings.holiday_paid),
       });
     }
   }, [isOpen, settings, reset]);
 
-  const onSubmit = async (vals) => {
+  const onSubmit = async (vals: SettingsFormValues): Promise<void> => {
     const parsed = UpdatePayrollSettingsSchema.safeParse({
       half_day_rule: vals.half_day_rule,
       half_day_flat_paise: paiseFromRupeesString(vals.half_day_flat_rupees),
@@ -57,7 +83,7 @@ export const PayrollSettingsModal = ({ isOpen, settings, onClose, onSaved }) => 
       reason: 'Updated via Payroll Settings',
     });
     if (!parsed.success) {
-      toast.error(parsed.error.errors[0]?.message || 'Invalid payroll rules');
+      toast.error(parsed.error.issues[0]?.message || 'Invalid payroll rules');
       return;
     }
     try {
@@ -66,7 +92,7 @@ export const PayrollSettingsModal = ({ isOpen, settings, onClose, onSaved }) => 
       onSaved();
       onClose();
     } catch (err) {
-      toast.error(err?.response?.data?.error?.message || 'Failed to update settings');
+      toast.error(extractApiError(err, 'Failed to update settings'));
     }
   };
 

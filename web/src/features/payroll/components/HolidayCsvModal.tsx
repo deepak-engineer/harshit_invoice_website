@@ -6,6 +6,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { ImportHolidaysCsvSchema } from '@crons/shared';
 import toast from 'react-hot-toast';
 import { AppModal } from '../../../components/ui/AstryxUI';
+import { extractApiError } from '../../../utils/api';
 import { importHolidaysCsv } from '../api/payrollApi';
 
 const CsvFormSchema = z.object({
@@ -13,12 +14,20 @@ const CsvFormSchema = z.object({
   replace_year: z.string().trim().optional(),
 });
 
-export const HolidayCsvModal = ({ isOpen, onClose, onSaved }) => {
+type CsvFormValues = z.infer<typeof CsvFormSchema>;
+
+export interface HolidayCsvModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onSaved: () => void;
+}
+
+export const HolidayCsvModal: React.FC<HolidayCsvModalProps> = ({ isOpen, onClose, onSaved }) => {
   const {
     register,
     handleSubmit,
     formState: { errors, isSubmitting },
-  } = useForm({
+  } = useForm<CsvFormValues>({
     resolver: zodResolver(CsvFormSchema),
     defaultValues: {
       csv: 'state_code,holiday_date,name\nDelhi,2027-01-26,Republic Day',
@@ -26,23 +35,23 @@ export const HolidayCsvModal = ({ isOpen, onClose, onSaved }) => {
     },
   });
 
-  const onSubmit = async (vals) => {
-    const payload = { csv: vals.csv };
+  const onSubmit = async (vals: CsvFormValues): Promise<void> => {
+    const payload: { csv: string; replace_year?: number } = { csv: vals.csv };
     if (vals.replace_year && /^\d{4}$/.test(vals.replace_year)) {
       payload.replace_year = Number(vals.replace_year);
     }
     const parsed = ImportHolidaysCsvSchema.safeParse(payload);
     if (!parsed.success) {
-      toast.error(parsed.error.errors[0]?.message || 'Invalid CSV payload');
+      toast.error(parsed.error.issues[0]?.message || 'Invalid CSV payload');
       return;
     }
     try {
       const res = await importHolidaysCsv(parsed.data);
-      toast.success(`Imported ${res.inserted || res.imported || 0} holidays.`);
+      toast.success(`Imported ${res.imported} holidays.`);
       onSaved();
       onClose();
     } catch (err) {
-      toast.error(err?.response?.data?.error?.message || 'CSV import failed');
+      toast.error(extractApiError(err, 'CSV import failed'));
     }
   };
 
